@@ -35,15 +35,6 @@ import java.util.zip.ZipFile
  */
 object Dex {
 
-    /**
-     * 输出调试日志。
-     *
-     * @param msg 日志内容，会自动加上 `[DEX]` 前缀
-     */
-    fun print(msg: String) {
-        Logger.d("[DEX] $msg")
-    }
-
     /** APK 路径到已解析 dex 文件列表的缓存 */
     private val dexCache = mutableMapOf<String, List<DexBackedDexFile>>()
 
