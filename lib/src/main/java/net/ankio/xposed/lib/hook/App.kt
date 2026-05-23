@@ -40,12 +40,15 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
     abstract fun setUpLogger()
 
-    abstract fun showLoadSuccessToast(): Boolean
+    abstract val hookers: List<HookerManifest>
 
-    abstract fun loadSuccessMessage(): String
+    abstract val debug: Boolean
 
-    abstract fun getHookers():List<HookerManifest>
+    abstract val showLoadSuccessToast: Boolean
 
+    abstract val loadSuccessMessage: String
+
+    abstract val hostApplicationId: String
 
     final override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam?) {
         AppRuntime.modulePath = startupParam?.modulePath ?: ""
@@ -57,7 +60,7 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
         AppRuntime.classLoader = lpparam.classLoader
         hookAppContext(targetApp) { application ->
             val classLoader = application?.classLoader ?: lpparam.classLoader
-            AppRuntime.init(application, classLoader, targetApp)
+            AppRuntime.init(application, classLoader, targetApp,debug,hostApplicationId)
             Logger.i(
                 "Init hook: ${AppRuntime.name}, app path: ${AppRuntime.application?.applicationInfo?.sourceDir}",
             )
@@ -116,7 +119,7 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
     private fun findTargetApp(pkg: String?, processName: String?): HookerManifest? {
         if (pkg == null) return null
-        for (it in getHookers()) {
+        for (it in hookers) {
             val process = it.processName.ifEmpty { it.packageName }
             if (it.packageName == pkg) {
                 if (processName == null || process == processName) return it
@@ -152,11 +155,11 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
             !manifest.systemApp &&
             manifest.packageName != AppRuntime.hostApplicationId &&
             AppRuntime.hostApplicationId.isNotEmpty() &&
-            showLoadSuccessToast()
+            showLoadSuccessToast
         ) {
             CoroutineUtils.withMain {
                 if (DataUtils.configBoolean("load_success", true)) {
-                    MessageUtils.toast(loadSuccessMessage())
+                    MessageUtils.toast(loadSuccessMessage)
                 }
             }
         }
