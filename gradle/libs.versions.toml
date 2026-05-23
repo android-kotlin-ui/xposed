@@ -1,5 +1,6 @@
 [versions]
 agp = "9.2.1"
+kotlin = "2.3.0"
 coreKtx = "1.10.1"
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -25,4 +26,5 @@ dexlib2 = { module = "org.smali:dexlib2", version.ref = "dexlib2" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 
