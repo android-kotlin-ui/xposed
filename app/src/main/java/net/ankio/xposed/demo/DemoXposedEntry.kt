@@ -5,6 +5,9 @@
 
 package net.ankio.xposed.demo
 
+import android.util.Log
+import de.robv.android.xposed.XposedBridge
+import net.ankio.xposed.demo.xposed.QianJi
 import net.ankio.xposed.lib.hook.App
 import net.ankio.xposed.lib.hook.api.HookerManifest
 import net.ankio.xposed.lib.log.Logger
@@ -14,7 +17,9 @@ import net.ankio.xposed.lib.log.Logger
  */
 class DemoXposedEntry : App() {
 
-    override val hookers: List<HookerManifest> = emptyList<HookerManifest>()
+    override val hookers: List<HookerManifest> = listOf(
+        QianJi()
+    )
 
     override val debug: Boolean = BuildConfig.DEBUG
 
@@ -24,24 +29,4 @@ class DemoXposedEntry : App() {
 
     override val hostApplicationId: String = BuildConfig.APPLICATION_ID
 
-    override fun setUpLogger() {
-        Logger.install(object : Logger{
-            override fun d(msg: String) {
-                TODO("Not yet implemented")
-            }
-
-            override fun i(msg: String) {
-                TODO("Not yet implemented")
-            }
-
-            override fun w(msg: String) {
-                TODO("Not yet implemented")
-            }
-
-            override fun e(msg: String, tr: Throwable?) {
-                TODO("Not yet implemented")
-            }
-
-        })
-    }
 }

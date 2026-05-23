@@ -38,7 +38,9 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
     }
 
 
-    abstract fun setUpLogger()
+    fun setUpLogger(){
+
+    }
 
     abstract val hookers: List<HookerManifest>
 

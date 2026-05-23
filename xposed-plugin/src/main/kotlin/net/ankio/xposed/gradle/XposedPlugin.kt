@@ -1,6 +1,5 @@
 package net.ankio.xposed.gradle
 
-import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.AppPlugin
 import org.gradle.api.Plugin
@@ -21,33 +20,13 @@ class XposedPlugin : Plugin<Project> {
                 generateManifest.set(extension.generateManifest)
                 assetsOutputDir.set(project.layout.buildDirectory.dir("generated/xposed/assets"))
                 resOutputDir.set(project.layout.buildDirectory.dir("generated/xposed/res"))
-                manifestOutputDir.set(project.layout.buildDirectory.dir("generated/xposed/manifest"))
-            }
-
-            val mergedManifestFile =
-                project.layout.buildDirectory.file("generated/xposed/merged/AndroidManifest.xml")
-
-            val mergeManifestTask = project.tasks.register<MergeXposedManifestTask>("mergeXposedManifest") {
-                dependsOn(generateTask)
-                mainManifest.set(project.layout.projectDirectory.file("src/main/AndroidManifest.xml"))
                 overlayManifest.set(
-                    generateTask.flatMap { task ->
-                        task.manifestOutputDir.file("AndroidManifest.xml")
-                    },
+                    project.layout.buildDirectory.file("generated/xposed/manifest/AndroidManifest.xml"),
                 )
-                injectManifest.set(extension.generateManifest)
-                mergedManifest.set(mergedManifestFile)
             }
 
             project.tasks.named("preBuild").configure {
-                dependsOn(generateTask, mergeManifestTask)
-            }
-
-            project.afterEvaluate {
-                val android = project.extensions.getByType(ApplicationExtension::class.java)
-                android.sourceSets.named("main") {
-                    manifest.srcFile(mergedManifestFile.get().asFile)
-                }
+                dependsOn(generateTask)
             }
 
             val androidComponents =
@@ -61,6 +40,11 @@ class XposedPlugin : Plugin<Project> {
                     generateTask,
                     GenerateXposedTask::resOutputDir,
                 )
+                if (extension.generateManifest.get()) {
+                    variant.sources.manifests.addGeneratedManifestFile(generateTask) { task ->
+                        task.overlayManifest
+                    }
+                }
             }
         }
     }

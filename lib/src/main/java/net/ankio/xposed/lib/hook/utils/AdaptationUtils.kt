@@ -10,6 +10,7 @@ import net.ankio.xposed.lib.dex.Dex
 import net.ankio.xposed.lib.dex.model.Clazz
 import net.ankio.xposed.lib.dex.result.ClazzResult
 import net.ankio.xposed.lib.hook.api.HookerManifest
+import net.ankio.xposed.lib.hook.ui.AdaptationProgressDialog
 import net.ankio.xposed.lib.log.Logger
 import net.ankio.xposed.lib.hook.utils.DataUtils.get
 import net.ankio.xposed.lib.hook.utils.DataUtils.set
@@ -59,10 +60,14 @@ object AdaptationUtils {
         currentRulesHash: String,
         code: Long,
     ) {
+        val app = AppRuntime.application
+        val progress = AdaptationProgressDialog()
+        if (app != null) {
+            progress.showWhenActivityReady(app, manifest.appName)
+        }
+
         CoroutineUtils.withIO {
             runCatching {
-                toast("开始适配中...")
-
                 val appInfo = AppRuntime.application!!.applicationInfo
                 val path = appInfo.sourceDir
                 Logger.d("app path=$path")
@@ -72,7 +77,7 @@ object AdaptationUtils {
                     AppRuntime.application!!.classLoader,
                     rules,
                 ) { found, total, ruleName ->
-                    toast("适配进度 $found/$total: 找到 $ruleName")
+                    progress.updateProgress(found, total, ruleName)
                     Logger.d("progress $found/$total, rule=$ruleName")
                 }
                 Logger.i("found ${hashMap.size}/${rules.size} rules")
@@ -80,8 +85,9 @@ object AdaptationUtils {
                     saveCache(code, currentRulesHash, hashMap)
                     manifest.clazz = hashMap
                     Logger.i("adaptation success, $hashMap")
-                    toast("适配成功，即将重启应用...")
+                    progress.showResult("适配成功，即将重启应用…", dismissAfterMs = 2000L)
                     delay(2000L)
+                    app?.let { progress.dismissAndUnregister(it) }
                     AppRuntime.restart()
                 } else {
                     Logger.i("adaptation failed, found ${hashMap.size}/${rules.size}")
@@ -91,11 +97,21 @@ object AdaptationUtils {
                         }
                     }
                     set(KEY_ADAPT_VERSION, "0")
-                    toast("适配失败，请检查规则或更新模块。")
+                    progress.showResult(
+                        "适配失败，请检查规则或更新模块。",
+                        dismissAfterMs = 3000L,
+                    )
+                    delay(3000L)
+                    app?.let { progress.dismissAndUnregister(it) }
                 }
             }.onFailure { e ->
                 Logger.e("adaptation error", e)
-                toast("适配过程发生错误: ${e.message}")
+                progress.showResult(
+                    "适配过程发生错误: ${e.message}",
+                    dismissAfterMs = 3000L,
+                )
+                delay(3000L)
+                app?.let { progress.dismissAndUnregister(it) }
             }
         }
     }

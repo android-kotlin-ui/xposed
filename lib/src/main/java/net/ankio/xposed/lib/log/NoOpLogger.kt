@@ -15,22 +15,36 @@
 
 package net.ankio.xposed.lib.log
 
+import android.util.Log
+
 /**
- * 空日志实现，不输出任何内容。
+ * 默认 [Logger] 实现，将日志写入 [android.util.Log]（logcat）。
  *
  * 作为 [Logger] 的默认 [delegate]，在未调用 [Logger.install] 时使用。
+ * 可通过 [tag] 自定义 Logcat 标签。
  */
 object NoOpLogger : Logger {
 
-    /** @see Logger.d */
-    override fun d(msg: String) = Unit
+    /** Logcat 标签 */
+    var tag: String = "XposedLib"
 
-    /** @see Logger.i */
-    override fun i(msg: String) = Unit
+    override fun d(msg: String) {
+        Log.d(tag, msg)
+    }
 
-    /** @see Logger.w */
-    override fun w(msg: String) = Unit
+    override fun i(msg: String) {
+        Log.i(tag, msg)
+    }
 
-    /** @see Logger.e */
-    override fun e(msg: String, tr: Throwable?) = Unit
+    override fun w(msg: String) {
+        Log.w(tag, msg)
+    }
+
+    override fun e(msg: String, tr: Throwable?) {
+        if (tr != null) {
+            Log.e(tag, msg, tr)
+        } else {
+            Log.e(tag, msg)
+        }
+    }
 }

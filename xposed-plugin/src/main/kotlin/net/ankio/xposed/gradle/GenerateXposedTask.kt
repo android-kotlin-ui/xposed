@@ -2,10 +2,12 @@ package net.ankio.xposed.gradle
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 import java.io.File
 
@@ -32,8 +34,8 @@ abstract class GenerateXposedTask : DefaultTask() {
     @get:OutputDirectory
     abstract val resOutputDir: DirectoryProperty
 
-    @get:OutputDirectory
-    abstract val manifestOutputDir: DirectoryProperty
+    @get:OutputFile
+    abstract val overlayManifest: RegularFileProperty
 
     @TaskAction
     fun generate() {
@@ -59,8 +61,7 @@ abstract class GenerateXposedTask : DefaultTask() {
         File(valuesDir, "xposed_generated.xml").writeText(scopeXml)
 
         if (generateManifest.get()) {
-            val manifestDir = manifestOutputDir.get().asFile.apply { mkdirs() }
-            val desc = moduleDescription.get().replace("\"", "\\\"")
+            val desc = escapeXmlAttribute(moduleDescription.get())
             val manifestXml = """
                 <?xml version="1.0" encoding="utf-8"?>
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -72,7 +73,21 @@ abstract class GenerateXposedTask : DefaultTask() {
                     </application>
                 </manifest>
             """.trimIndent() + "\n"
-            File(manifestDir, "AndroidManifest.xml").writeText(manifestXml)
+            val manifestFile = overlayManifest.get().asFile
+            manifestFile.parentFile.mkdirs()
+            manifestFile.writeText(manifestXml)
+        }
+    }
+
+    private fun escapeXmlAttribute(value: String): String = buildString(value.length) {
+        value.forEach { ch ->
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&apos;")
+                else -> append(ch)
+            }
         }
     }
 }

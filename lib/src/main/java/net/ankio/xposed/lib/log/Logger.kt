@@ -59,7 +59,7 @@ interface Logger {
         private var delegate: Logger = NoOpLogger
 
         /**
-         * 安装自定义日志实现，替换默认的 [NoOpLogger]。
+         * 安装自定义日志实现，替换默认的 [NoOpLogger]（写入 [android.util.Log]）。
          *
          * @param logger 宿主提供的日志实现
          */
