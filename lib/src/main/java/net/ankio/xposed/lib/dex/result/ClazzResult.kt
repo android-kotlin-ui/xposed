@@ -15,12 +15,15 @@
 
 package net.ankio.xposed.lib.dex.result
 
+import kotlinx.serialization.Serializable
+
 /**
  * 类查找结果。
  *
  * 表示一条 [net.ankio.xposed.lib.dex.model.Clazz] 规则匹配成功后，
  * 在运行时实际应使用的类名及关联方法信息。
  */
+@Serializable
 data class ClazzResult(
     /** 运行时类的全限定名 */
     val clazzName: String,

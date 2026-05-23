@@ -15,6 +15,7 @@
 
 plugins {
     alias(libs.plugins.android.application)
+    id("net.ankio.xposed")
 }
 
 android {
@@ -35,6 +36,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -48,6 +53,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+}
+
+xposed {
+    entryClass.set("net.ankio.xposed.demo.DemoXposedEntry")
+    moduleDescription.set("XposedLib 演示：Dex 规则测试")
+    minXposedVersion.set(93)
+    scope(
+        "com.mutangtech.qianji",
+        "android",
+        "net.ankio.xposed.demo",
+    )
 }
 
 dependencies {

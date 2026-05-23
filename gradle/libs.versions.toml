@@ -11,6 +11,8 @@ material = "1.10.0"
 # Android System and Xposed
 xposed = "82"
 dexlib2 = "2.5.2"
+kotlinxSerialization = "1.8.1"
+kotlinxCoroutines = "1.8.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -22,9 +24,12 @@ material = { group = "com.google.android.material", name = "material", version.r
 # Android System and Xposed
 xposed = { module = "de.robv.android.xposed:api", version.ref = "xposed" }
 dexlib2 = { module = "org.smali:dexlib2", version.ref = "dexlib2" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 

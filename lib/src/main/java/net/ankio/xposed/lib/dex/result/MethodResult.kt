@@ -15,11 +15,14 @@
 
 package net.ankio.xposed.lib.dex.result
 
+import kotlinx.serialization.Serializable
+
 /**
  * 方法查找结果。
  *
  * 表示一条方法规则在目标类上匹配成功后，运行时实际应使用的方法名。
  */
+@Serializable
 data class MethodResult(
     /** 运行时方法名；构造函数场景下为类的全限定名 */
     val methodName: String,
