@@ -22,6 +22,12 @@ import net.ankio.xposed.lib.dex.result.MethodResult
 import org.jf.dexlib2.dexbacked.DexBackedClassDef
 import org.jf.dexlib2.dexbacked.DexBackedMethod
 
+/**
+ * Dex 匹配与类型转换的内部扩展函数集合。
+ *
+ * 供 [Dex] 在扫描 APK 时做类名/字段/方法预检与反射路径辅助，不对外直接使用。
+ */
+
 /** dex 访问标志：接口 */
 private const val ACC_INTERFACE = 0x200
 

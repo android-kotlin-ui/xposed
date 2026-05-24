@@ -1,6 +1,16 @@
 /*
  * Copyright (c) 2026 ankio(ankio@ankio.net)
  * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 
 package net.ankio.xposed.lib.hook.ui
@@ -17,7 +27,10 @@ import android.widget.TextView
 import net.ankio.xposed.lib.hook.utils.CoroutineUtils.Companion.withMain
 
 /**
- * 单次适配过程的进度弹窗，由 [net.ankio.xposed.lib.hook.utils.AdaptationUtils] 按次创建。
+ * 单次 Dex 适配过程的进度弹窗。
+ *
+ * 由 [net.ankio.xposed.lib.hook.utils.AdaptationUtils] 按次创建实例，避免全局单例状态冲突。
+ * 通过 [Application.ActivityLifecycleCallbacks] 等待首个 [Activity] 后再显示，防止 BadTokenException。
  */
 class AdaptationProgressDialog {
 
@@ -26,6 +39,12 @@ class AdaptationProgressDialog {
     private var progressBar: ProgressBar? = null
     private var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
 
+    /**
+     * 注册生命周期回调，在目标应用首个 Activity `onResume` 时弹出不可取消的进度对话框。
+     *
+     * @param app 目标应用 [Application]
+     * @param appName 显示在对话框标题中的应用名
+     */
     fun showWhenActivityReady(app: Application, appName: String) {
         withMain {
             if (dialog?.isShowing == true) return@withMain
@@ -51,6 +70,13 @@ class AdaptationProgressDialog {
         }
     }
 
+    /**
+     * 更新进度条与当前正在匹配的规则名。
+     *
+     * @param found 已命中的规则数
+     * @param total 规则总数
+     * @param ruleName 刚命中的规则 [net.ankio.xposed.lib.dex.model.Clazz.name]
+     */
     fun updateProgress(found: Int, total: Int, ruleName: String) {
         withMain {
             if (dialog?.isShowing != true) return@withMain
@@ -60,6 +86,12 @@ class AdaptationProgressDialog {
         }
     }
 
+    /**
+     * 将弹窗切换为结果展示（隐藏进度条），可选延迟后自动关闭。
+     *
+     * @param message 结果文案（成功/失败/错误）
+     * @param dismissAfterMs 大于 0 时在主线程延迟 [dismiss] 的毫秒数
+     */
     fun showResult(message: String, dismissAfterMs: Long = 0L) {
         withMain {
             if (dialog?.isShowing != true) return@withMain
@@ -71,6 +103,7 @@ class AdaptationProgressDialog {
         }
     }
 
+    /** 关闭弹窗并释放 View 引用。 */
     fun dismiss() {
         withMain {
             runCatching { dialog?.dismiss() }
@@ -80,6 +113,11 @@ class AdaptationProgressDialog {
         }
     }
 
+    /**
+     * 注销未触发的生命周期回调并 [dismiss]。
+     *
+     * @param app 注册过回调的 [Application]
+     */
     fun dismissAndUnregister(app: Application) {
         withMain {
             unregisterLifecycle(app)
@@ -87,11 +125,18 @@ class AdaptationProgressDialog {
         }
     }
 
+    /** 取消 [Application.ActivityLifecycleCallbacks] 注册。 */
     private fun unregisterLifecycle(app: Application) {
         lifecycleCallbacks?.let { app.unregisterActivityLifecycleCallbacks(it) }
         lifecycleCallbacks = null
     }
 
+    /**
+     * 在指定 [Activity] 上创建并显示 AlertDialog。
+     *
+     * @param activity 用于获取 Context 的 Activity
+     * @param appName 对话框标题中的应用名
+     */
     private fun createDialog(activity: Activity, appName: String) {
         val density = activity.resources.displayMetrics.density
         val pad = (24 * density).toInt()

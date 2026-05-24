@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026 ankio(ankio@ankio.net)
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package net.ankio.xposed.lib.hook.hook
 
 import de.robv.android.xposed.XC_MethodHook
@@ -9,24 +24,35 @@ import net.ankio.xposed.lib.hook.utils.AppRuntime
 import java.lang.reflect.Method
 
 /**
- * Xposed hooker utility for streamlined hooking operations.
+ * Xposed Hook 封装工具。
  *
- * 注册 Hook 时对失败统一捕获 [Throwable]：`findMethodExact` / 类加载等可能抛出 [LinkageError]
- *（例如宿主版本变化导致的 [NoSuchMethodError]），它们不是 [Exception] 子类；仅 catch Exception 会让异常泄漏到框架日志。
+ * 对 [XposedHelpers.findAndHookMethod]、[XposedBridge.hookMethod] 等提供统一入口，
+ * 失败时捕获 [Throwable]（含 [LinkageError]、[NoSuchMethodError]）并打日志，避免异常泄漏到框架。
+ *
+ * 支持 before/after/replace、一次性 Hook、全方法 Hook、调试监视 [watch] 等常用模式。
  */
 object Hooker {
 
+    /** 一次性 Hook 的 [XC_MethodHook.Unhook] 注册表，键为「类-方法-参数」指纹 */
     private val hookMap = HashMap<String, XC_MethodHook.Unhook>()
 
     /**
-     * 加载类
+     * 加载类。
+     *
+     * @param clazz 全限定类名
+     * @param classloader 指定 ClassLoader；为 `null` 时使用 [AppRuntime.classLoader]
+     * @return 已加载的 [Class]
      */
     fun loader(clazz: String, classloader: ClassLoader? = null): Class<*> {
         return classloader?.loadClass(clazz) ?: AppRuntime.classLoader.loadClass(clazz)
     }
 
     /**
-     * 构建参数类型
+     * 将字符串或 [Class] 参数列表转换为 Hook 所需的 [Class] 数组。
+     *
+     * @param parameterTypes [Class] 或全限定类名字符串
+     * @return 参数类型数组
+     * @throws IllegalArgumentException 类型无效时
      */
     private fun buildParameterTypes(vararg parameterTypes: Any): Array<Class<*>> {
         return parameterTypes.map {

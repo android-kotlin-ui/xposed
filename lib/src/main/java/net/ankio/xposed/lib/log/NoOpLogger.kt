@@ -28,18 +28,22 @@ object NoOpLogger : Logger {
     /** Logcat 标签 */
     var tag: String = "XposedLib"
 
+    /** @see Logger.d */
     override fun d(msg: String) {
         Log.d(tag, msg)
     }
 
+    /** @see Logger.i */
     override fun i(msg: String) {
         Log.i(tag, msg)
     }
 
+    /** @see Logger.w */
     override fun w(msg: String) {
         Log.w(tag, msg)
     }
 
+    /** @see Logger.e */
     override fun e(msg: String, tr: Throwable?) {
         if (tr != null) {
             Log.e(tag, msg, tr)

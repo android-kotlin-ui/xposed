@@ -19,7 +19,22 @@ import android.app.Activity
 import android.view.View
 import de.robv.android.xposed.XposedHelpers
 
+/**
+ * 通过目标应用 R 类反射解析资源 ID 并 [findViewById] 的工具。
+ *
+ * 适用于 Hook 目标应用自定义布局、无法直接引用其 R 资源的场景。
+ */
 object ViewUtils {
+
+    /**
+     * 从 [View] 上按资源 ID 名查找子 View。
+     *
+     * @param rClass 目标应用 R 类全名，例如 `com.example.app.R$id`
+     * @param obj 父 [View]
+     * @param classLoader 用于加载 [rClass] 的 ClassLoader
+     * @param id R 类中的静态 int 字段名，例如 `tv_title`
+     * @return [findViewById] 结果
+     */
     fun getViewById(
         rClass: String,
         obj: View,
@@ -28,7 +43,6 @@ object ViewUtils {
     ): View {
         val clazz = classLoader.loadClass(rClass)
         val resourceId = clazz.getField(id).getInt(null)
-        // 调用 findViewById 并转换为 TextView
         return XposedHelpers.callMethod(
             obj,
             "findViewById",
@@ -36,6 +50,15 @@ object ViewUtils {
         ) as View
     }
 
+    /**
+     * 从 [Activity] 上按资源 ID 名查找 View。
+     *
+     * @param rClass 目标应用 R 类全名，例如 `com.example.app.R$id`
+     * @param obj 目标 [Activity]
+     * @param classLoader 用于加载 [rClass] 的 ClassLoader
+     * @param id R 类中的静态 int 字段名
+     * @return [findViewById] 结果
+     */
     fun getViewById(
         rClass: String,
         obj: Activity,
@@ -44,7 +67,6 @@ object ViewUtils {
     ): View {
         val clazz = classLoader.loadClass(rClass)
         val resourceId = clazz.getField(id).getInt(null)
-        // 调用 findViewById 并转换为 TextView
         return XposedHelpers.callMethod(
             obj,
             "findViewById",

@@ -19,11 +19,19 @@ import android.widget.Toast
 import net.ankio.xposed.lib.log.Logger
 import net.ankio.xposed.lib.hook.utils.CoroutineUtils.Companion.withMain
 
+/**
+ * 目标应用进程内的 UI 提示工具。
+ *
+ * 依赖 [AppRuntime.application] 显示 Toast，并在主线程执行。
+ */
 object MessageUtils {
 
     /**
-     * 弹出提示
-     * @param msg String
+     * 在目标应用中弹出长时 Toast，并写入 INFO 日志。
+     *
+     * [AppRuntime.application] 为 `null` 时不执行。
+     *
+     * @param msg 提示文案
      */
     fun toast(msg: String) {
         if (AppRuntime.application == null) {

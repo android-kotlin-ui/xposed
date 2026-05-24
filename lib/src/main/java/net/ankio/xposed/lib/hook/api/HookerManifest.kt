@@ -19,61 +19,74 @@ import net.ankio.xposed.lib.dex.model.Clazz
 import net.ankio.xposed.lib.dex.result.ClazzResult
 
 /**
- * HookerManifest
- * 所有的Hooker都需要继承这个接口
+ * 单个 Hook 目标的配置清单（抽象基类）。
+ *
+ * 每个目标应用（包名/进程）对应一个 [HookerManifest] 子类，声明在 [net.ankio.xposed.lib.hook.App.hookers] 中。
+ * 框架负责版本校验、Dex 适配、按序执行 [hookLoadPackage] 与 [partHookers]。
  */
 abstract class HookerManifest {
-    /**
-     * 包名
-     */
+
+    /** 目标应用包名，用于与 Xposed `loadPackage` 参数匹配 */
     abstract val packageName: String
-    open var processName: String = ""
 
     /**
-     * 应用名，显示在日志里面的名称
+     * 目标进程名。
+     *
+     * 为空时默认与 [packageName] 相同；多进程应用可指定具体进程名以缩小 Hook 范围。
      */
+    open var processName: String = ""
+
+    /** 应用显示名，用于日志、Toast、适配弹窗标题 */
     abstract val appName: String
 
     /**
-     * hook入口
+     * 包级 Hook 入口。
+     *
+     * 在 Dex 适配完成、各 [PartHooker] 执行之前调用，适合注册与 Application 无关的全局 Hook。
      */
     abstract fun hookLoadPackage()
 
-    /**
-     * 是否为系统应用
-     */
+    /** 是否为系统应用；为 `true` 时不弹出加载成功 Toast */
     open val systemApp: Boolean = false
 
     /**
-     * 需要hook的功能，一个功能一个hooker，方便进行错误捕获
-     * @return MutableList<PartHooker>
+     * 功能级 Hook 列表。
+     *
+     * 每个 [PartHooker] 独立 [PartHooker.hook]，某一失败不影响其余 Hooker 尝试执行。
      */
     abstract var partHookers: MutableList<PartHooker>
 
     /**
-     * 需要的适配的clazz列表
-     * @return MutableList<Clazz>
+     * Dex 类/方法定位规则列表。
+     *
+     * 由 [net.ankio.xposed.lib.hook.utils.AdaptationUtils] 扫描 APK 填充 [clazz]；
+     * 为空则跳过适配。
      */
     abstract var rules: MutableList<Clazz>
 
     /**
-     * 最低支持的版本
+     * 最低支持的 target 应用 versionCode（`longVersionCode`）。
+     *
+     * `0` 表示不限制版本。
      */
     open var minVersion: Long = 0
 
     /**
-     * 应用需要附加（直接授权）的权限
+     * 需要附加授予的运行时权限列表（预留扩展）。
      */
     open var permissions: MutableList<String> = mutableListOf()
 
     /**
-     * application名
+     * 目标 Application 全限定类名。
+     *
+     * 默认 `android.app.Application`；为空字符串时框架使用 [android.app.AndroidAppHelper.currentApplication]。
      */
     open var applicationName: String = "android.app.Application"
 
     /**
-     * 保存已经成功获取到的class
+     * Dex 适配成功后的类/方法映射。
+     *
+     * 键为 [Clazz.name]（规则标识），值为运行时实际类名与方法名；由框架写入，Hook 代码通过 [HookerClazz] 读取。
      */
     open var clazz = HashMap<String, ClazzResult>()
-
 }
