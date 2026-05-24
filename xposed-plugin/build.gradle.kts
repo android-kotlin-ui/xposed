@@ -1,12 +1,20 @@
 plugins {
     `kotlin-dsl`
     `java-gradle-plugin`
+    `maven-publish`
 }
+
+group = findProperty("GROUP") ?: "com.github.AnkioTomas.XposedLib"
+version = findProperty("VERSION_NAME") ?: "unspecified"
 
 repositories {
     google()
     mavenCentral()
     gradlePluginPortal()
+}
+
+java {
+    withSourcesJar()
 }
 
 gradlePlugin {
