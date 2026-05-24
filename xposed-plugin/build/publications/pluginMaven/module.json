@@ -1,0 +1,84 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.AutoAccountingOrg.XposedLib",
+    "module": "xposed-plugin",
+    "version": "1.0.0-SNAPSHOT",
+    "attributes": {
+      "org.gradle.status": "integration"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.4.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "files": [
+        {
+          "name": "xposed-plugin-1.0.0-SNAPSHOT.jar",
+          "url": "xposed-plugin-1.0.0-SNAPSHOT.jar",
+          "size": 15147,
+          "sha512": "444b9b21ed9313c4d7c1dab25fde30d2b0a04149303cc1f844c692c6898806609cb383bf5b9dd236b9d038bd985024a706f88b52237fdc65ace12a92ec0f1937",
+          "sha256": "da6f61e80db752838a46cae5cc8e92737b30216fa81980a33ffb379d7b8042ff",
+          "sha1": "ab88acc080d87d332eb9e9ce97ccf8b705d3060d",
+          "md5": "14efa5b7f6184eb50fe135eac77ca32e"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "files": [
+        {
+          "name": "xposed-plugin-1.0.0-SNAPSHOT.jar",
+          "url": "xposed-plugin-1.0.0-SNAPSHOT.jar",
+          "size": 15147,
+          "sha512": "444b9b21ed9313c4d7c1dab25fde30d2b0a04149303cc1f844c692c6898806609cb383bf5b9dd236b9d038bd985024a706f88b52237fdc65ace12a92ec0f1937",
+          "sha256": "da6f61e80db752838a46cae5cc8e92737b30216fa81980a33ffb379d7b8042ff",
+          "sha1": "ab88acc080d87d332eb9e9ce97ccf8b705d3060d",
+          "md5": "14efa5b7f6184eb50fe135eac77ca32e"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "xposed-plugin-1.0.0-SNAPSHOT-sources.jar",
+          "url": "xposed-plugin-1.0.0-SNAPSHOT-sources.jar",
+          "size": 3281,
+          "sha512": "cff7fd2881a4f351fae286cdf954073f862d2505087f606690fb930174dc6c1ed7417cde5df03f0349d8af952667b0bb640b682edae9836e632bded2be387de2",
+          "sha256": "26c3572e8a2dc966fec9816449089263a7cacb80c33ba83ef642148a38cddb33",
+          "sha1": "8338f60b096aa8dc4ef338194d9e5ae725ac1f0f",
+          "md5": "c5928b5b7169c1d2e335bb48c0782db0"
+        }
+      ]
+    }
+  ]
+}

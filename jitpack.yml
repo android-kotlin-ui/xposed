@@ -1,0 +1,5 @@
+jdk:
+  - openjdk17
+
+install:
+  - ./gradlew :lib:publishToMavenLocal :xposed-plugin:publishToMavenLocal -x test -x lint

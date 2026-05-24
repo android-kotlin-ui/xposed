@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+  <groupId>net.ankio.xposed</groupId>
+  <artifactId>net.ankio.xposed.gradle.plugin</artifactId>
+  <versioning>
+    <latest>1.0.0-SNAPSHOT</latest>
+    <release>unspecified</release>
+    <versions>
+      <version>unspecified</version>
+      <version>1.0.0-SNAPSHOT</version>
+    </versions>
+    <lastUpdated>20260524013135</lastUpdated>
+  </versioning>
+</metadata>
