@@ -40,7 +40,7 @@ android {
     buildTypes {
         release {
             // lib 默认不开启 R8；若改为 true，使用 proguard-rules.pro（不精简、不混淆）
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
