@@ -1,78 +1,48 @@
 # XposedLib
 
 [![JitPack](https://jitpack.io/v/AnkioTomas/XposedLib.svg)](https://jitpack.io/#AnkioTomas/XposedLib)
-[![GitHub](https://img.shields.io/github/v/tag/AnkioTomas/XposedLib?label=release)](https://github.com/AnkioTomas/XposedLib)
 
-Android Xposed 模块开发库：封装 Hook 生命周期、Dex 混淆适配、日志与 Gradle 元数据生成，减少样板代码。
+Android Xposed / LSPosed 模块开发库。帮你自动生成模块元数据、挂接 Application、Dex 混淆适配，并提供统一的 Hook 工具链。
 
-仓库地址：[github.com/AnkioTomas/XposedLib](https://github.com/AnkioTomas/XposedLib)
-
-## 模块结构
-
-| 模块 | 说明 |
-|------|------|
-| **`lib`** | 核心库（`App` 入口、`HookerManifest`、`Dex` 规则扫描、`Hooker` 工具等） |
-| **`xposed-plugin`** | Gradle 插件 `net.ankio.xposed`，自动生成 `xposed_init`、作用域、`AndroidManifest` meta-data |
-| **`app`** | 演示模块（钱迹 Dex 规则测试等） |
-
-## 特性
-
-- **统一入口**：继承 `App`，配置 `hookers` 即可，框架处理包名匹配、Application 挂接、适配与 Hook 启动
-- **Dex 自动适配**：按 `Clazz` 规则扫描目标 APK，缓存适配结果，首次适配显示进度弹窗并重启目标应用
-- **Gradle 插件**：无需手写 `assets/xposed_init` 与 Xposed manifest meta-data
-- **ProGuard**：`consumer-rules.pro` 在宿主开启混淆时完整保留 lib 代码
-
-## 环境要求
-
-- Android `minSdk 30`
-- AGP 8+（本仓库使用 9.2.1）
-- Kotlin 2.x
-- Xposed 兼容框架（LSPosed / EdXposed 等），编译期依赖 `de.robv.android.xposed:api`
+**适合谁用**：正在写 Xposed 模块、需要 Hook 第三方 App（尤其类名被混淆）的开发者。
 
 ---
 
-## JitPack 发布与依赖
+## 目录
 
-Maven 坐标前缀：`com.github.AnkioTomas.XposedLib`
+- [环境要求](#环境要求)
+- [接入项目](#接入项目)
+- [整体流程](#整体流程)
+- [Gradle 插件 `xposed { }`](#gradle-插件-xposed--)
+- [入口类 `App`](#入口类-app)
+- [Hook 目标 `HookerManifest`](#hook-目标-hookermanifest)
+- [功能 Hook `PartHooker`](#功能-hook-parthooker)
+- [Hook 工具 `Hooker`](#hook-工具-hooker)
+- [Dex 混淆适配](#dex-混淆适配)
+- [适配后取类名 `HookerClazz`](#适配后取类名-hookerclazz)
+- [运行时上下文 `AppRuntime`](#运行时上下文-appruntime)
+- [本地存储 `DataUtils`](#本地存储-datautils)
+- [日志 `Logger`](#日志-logger)
+- [其他工具](#其他工具)
+- [Release 混淆](#release-混淆)
+- [常见问题](#常见问题)
 
-### 1. 发布到 JitPack
+---
 
-1. 仓库地址：[https://github.com/AnkioTomas/XposedLib](https://github.com/AnkioTomas/XposedLib)
-2. 打开 [jitpack.io/#AnkioTomas/XposedLib](https://jitpack.io/#AnkioTomas/XposedLib)，点击 **Look up** 添加仓库
-3. 推送 Git Tag（如 `1.0.0`），在 JitPack 页面选择对应 Tag 触发构建
+## 环境要求
 
-> 构建配置见 [`jitpack.yml`](jitpack.yml)，会发布 **`lib`**（AAR）与 **`xposed-plugin`**（Gradle 插件）两个构件。  
-> `gradle.properties` 中 `GROUP=com.github.AnkioTomas.XposedLib` 已配置，一般无需修改。
+| 项目 | 要求 |
+|------|------|
+| Android | `minSdk 30` |
+| 构建 | AGP 8+、Kotlin |
+| 运行 | LSPosed 等 Xposed 兼容框架 |
+| 编译 | `de.robv.android.xposed:api`（`compileOnly`） |
 
-### 2. 依赖 lib（AAR）
+---
 
-**`settings.gradle.kts`：**
+## 接入项目
 
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven { url = uri("https://jitpack.io") }
-        maven { url = uri("https://api.xposed.info/") }
-    }
-}
-```
-
-**`app/build.gradle.kts`：**
-
-```kotlin
-dependencies {
-    implementation("com.github.AnkioTomas.XposedLib:lib:1.0.0")
-    compileOnly("de.robv.android.xposed:api:82")
-}
-```
-
-将 `1.0.0` 替换为你在 JitPack 上成功的 Tag 版本。
-
-### 3. 使用 Gradle 插件（JitPack）
-
-JitPack 发布的是 `xposed-plugin` 构件，需通过 `resolutionStrategy` 映射到插件 ID `net.ankio.xposed`：
+### 1. 仓库
 
 **`settings.gradle.kts`：**
 
@@ -92,7 +62,20 @@ pluginManagement {
         }
     }
 }
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://jitpack.io") }
+        maven { url = uri("https://api.xposed.info/") }
+    }
+}
 ```
+
+> 版本号见 [JitPack](https://jitpack.io/#AnkioTomas/XposedLib) 最新 Tag，lib 与 plugin 请保持一致。
+
+### 2. 依赖与插件
 
 **`app/build.gradle.kts`：**
 
@@ -102,151 +85,109 @@ plugins {
     id("net.ankio.xposed") version "1.0.0"
 }
 
+dependencies {
+    implementation("com.github.AnkioTomas.XposedLib:lib:1.0.0")
+    compileOnly("de.robv.android.xposed:api:82")
+}
+
 xposed {
     entryClass.set("com.example.myapp.MyXposedEntry")
     moduleDescription.set("我的 Xposed 模块")
-    scope("com.target.app")
-}
-```
-
-### 发布构件一览
-
-| 构件 | Maven 坐标 | 说明 |
-|------|------------|------|
-| lib | `com.github.AnkioTomas.XposedLib:lib:<tag>` | Android 库 AAR |
-| xposed-plugin | `com.github.AnkioTomas.XposedLib:xposed-plugin:<tag>` | Gradle 插件 JAR |
-
----
-
-## 在其他项目中使用（源码 / Composite Build）
-
-除 JitPack 外，也可通过源码引用：[github.com/AnkioTomas/XposedLib](https://github.com/AnkioTomas/XposedLib)
-
-### 方式一：引用本仓库的 `lib` + `xposed-plugin`（推荐）
-
-目录示例：
-
-```
-workspace/
-├── XposedLib/          # git clone git@github.com:AnkioTomas/XposedLib.git
-│   ├── lib/
-│   └── xposed-plugin/
-└── YourApp/
-    ├── settings.gradle.kts
-    └── app/
-```
-
-**`YourApp/settings.gradle.kts`：**
-
-```kotlin
-pluginManagement {
-    includeBuild("../XposedLib/xposed-plugin")
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven { url = uri("https://api.xposed.info/") }
-    }
-}
-
-rootProject.name = "YourApp"
-include(":app")
-include(":xposedlib")
-project(":xposedlib").projectDir = file("../XposedLib/lib")
-```
-
-**`YourApp/app/build.gradle.kts`：**
-
-```kotlin
-plugins {
-    alias(libs.plugins.android.application)
-    id("net.ankio.xposed")
-}
-
-dependencies {
-    implementation(project(":xposedlib"))
-    compileOnly("de.robv.android.xposed:api:82")
-}
-```
-
-路径 `../XposedLib` 请按你机器上的实际相对路径调整。
-
-> **注意**：`lib` 模块依赖 Kotlin Serialization，若单独引用，需在 `lib/build.gradle.kts` 中保留 `kotlin-serialization` 插件（本仓库已配置）。
-
-### 方式二：将 `lib` 与 `xposed-plugin` 拷入你的工程
-
-1. 复制 `lib/` → `YourApp/xposedlib/`（或任意模块名）
-2. 复制 `xposed-plugin/` → `YourApp/xposed-plugin/`
-3. `settings.gradle.kts` 中 `includeBuild("xposed-plugin")` 与 `include(":xposedlib")`
-4. `app` 按下文配置插件与 `implementation(project(":xposedlib"))`
-
----
-
-## App 模块配置
-
-### 1. 应用 Gradle 插件
-
-**`app/build.gradle.kts`：**
-
-```kotlin
-plugins {
-    alias(libs.plugins.android.application)
-    id("net.ankio.xposed")   // 来自 includeBuild("xposed-plugin")
-}
-
-dependencies {
-    implementation(project(":lib"))           // 或 composite 替换后的坐标
-    compileOnly("de.robv.android.xposed:api:82")
-}
-```
-
-### 2. 配置 `xposed { }`
-
-```kotlin
-xposed {
-    // 必填：Xposed 入口类，必须继承 net.ankio.xposed.lib.hook.App
-    entryClass.set("com.example.myapp.MyXposedEntry")
-
-    // 模块描述（写入 xposeddescription）
-    moduleDescription.set("我的 Xposed 模块")
-
-    // 最低 Xposed 接口版本，默认 93
     minXposedVersion.set(93)
-
-    // 作用域包名（写入 @array/xposed_scope）
-    scope(
-        "com.target.app",
-        "net.ankio.xposed.demo",  // 可选：模块自身
-    )
-
-    // 是否自动生成 Xposed manifest meta-data，默认 true
-    // generateManifest.set(true)
+    scope("com.target.app", BuildConfig.APPLICATION_ID)
 }
 ```
 
-插件会在构建时自动生成：
+### 3. 最小代码结构
 
-| 产物 | 内容 |
+```
+app/src/main/java/com/example/myapp/
+├── MyXposedEntry.kt      # 继承 App，Xposed 入口
+├── hook/
+│   ├── TargetAppHooker.kt   # 继承 HookerManifest
+│   └── FeatureHooker.kt     # 继承 PartHooker
+└── rules/
+    └── TargetRules.kt       # Clazz 规则（可选，有混淆时需要）
+```
+
+---
+
+## 整体流程
+
+目标应用进程被加载时，框架按以下顺序执行（**你不需要手写这些步骤**）：
+
+```
+initZygote          → 记录模块 APK 路径
+handleLoadPackage   → 按包名/进程名匹配 hookers
+setUpLogger         → 安装日志（可自定义）
+等待 Application    → 挂接 onCreate 或使用当前 Application
+AppRuntime.init     → 写入运行时上下文
+Dex 自动适配        → 首次扫描 APK，弹窗进度，成功后重启目标 App
+hookLoadPackage()   → 包级 Hook
+PartHooker.hook()   → 各功能 Hook
+Toast（可选）       → 加载成功提示
+```
+
+---
+
+## Gradle 插件 `xposed { }`
+
+插件 ID：`net.ankio.xposed`。构建时**自动生成**，无需手写：
+
+| 生成物 | 说明 |
+|--------|------|
+| `assets/xposed_init` | 入口类全限定名 |
+| `@array/xposed_scope` | LSPosed 作用域包名列表 |
+| Manifest meta-data | `xposedmodule`、`xposeddescription`、`xposedminversion`、`xposedscope` |
+
+### 配置项
+
+| 属性 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `entryClass` | `String` | 是 | — | 继承 `App` 的入口类全名 |
+| `moduleDescription` | `String` | 否 | `""` | 模块描述，显示在 Xposed 管理器 |
+| `minXposedVersion` | `Int` | 否 | `93` | 最低 Xposed 接口版本 |
+| `scope(...)` | 包名 | 否 | — | 作用域，可传多个 |
+| `generateManifest` | `Boolean` | 否 | `true` | 是否自动生成 Manifest meta-data |
+
+```kotlin
+xposed {
+    entryClass.set("com.example.myapp.MyXposedEntry")
+    moduleDescription.set("我的模块")
+    minXposedVersion.set(93)
+    scope("com.target.app", "com.other.app")
+    // generateManifest.set(false)  // 若你想完全自己写 Manifest
+}
+```
+
+---
+
+## 入口类 `App`
+
+继承 `App`，作为 `xposed_init` 入口。**不要**覆盖 `handleLoadPackage` / `initZygote`（框架已 `final`）。
+
+### 必须实现的属性
+
+| 属性 | 类型 | 说明 |
+|------|------|------|
+| `hookers` | `List<HookerManifest>` | 要 Hook 的目标应用列表 |
+| `debug` | `Boolean` | 是否调试模式，写入 `AppRuntime.debugMode` |
+| `showLoadSuccessToast` | `Boolean` | Hook 成功后是否在目标 App 弹 Toast |
+| `loadSuccessMessage` | `String` | Toast 文案 |
+| `hostApplicationId` | `String` | 模块自身 `applicationId`，用于跳过对模块自身的 Toast |
+
+### 可选覆盖
+
+| 方法 | 说明 |
 |------|------|
-| `assets/xposed_init` | `entryClass` 全限定名 |
-| `res/values/xposed_generated.xml` | `xposed_scope` 字符串数组 |
-| Manifest overlay | `xposedmodule`、`xposeddescription`、`xposedminversion`、`xposedscope` |
+| `setUpLogger()` | 自定义日志，默认输出到 Logcat（标签 `XposedLib`） |
 
-**不要**在 `src/main/assets` 手写 `xposed_init`，**不要**在 Manifest 手写上述 meta-data（除非 `generateManifest.set(false)`）。
-
-### 3. 编写入口类
+### 示例
 
 ```kotlin
 class MyXposedEntry : App() {
 
-    override val hookers = listOf(MyAppHooker())
+    override val hookers = listOf(TargetAppHooker())
 
     override val debug = BuildConfig.DEBUG
 
@@ -256,116 +197,491 @@ class MyXposedEntry : App() {
 
     override val hostApplicationId = BuildConfig.APPLICATION_ID
 
-    // 可选：自定义日志，默认走 android.util.Log
-    // override fun setUpLogger() {
-    //     Logger.install(myLogger)
-    // }
+    override fun setUpLogger() {
+        Logger.install(object : Logger {
+            override fun d(msg: String) = XposedBridge.log("[D] $msg")
+            override fun i(msg: String) = XposedBridge.log("[I] $msg")
+            override fun w(msg: String) = XposedBridge.log("[W] $msg")
+            override fun e(msg: String, tr: Throwable?) = XposedBridge.log(tr ?: Exception(msg))
+        })
+    }
 }
 ```
 
-### 4. 编写 Hook 目标清单
+---
+
+## Hook 目标 `HookerManifest`
+
+每个要 Hook 的应用对应一个 `HookerManifest` 子类。
+
+### 必须实现
+
+| 成员 | 说明 |
+|------|------|
+| `packageName` | 目标包名 |
+| `appName` | 显示名（日志、适配弹窗标题） |
+| `hookLoadPackage()` | 包级 Hook，在 `PartHooker` 之前执行 |
+| `partHookers` | `PartHooker` 列表 |
+| `rules` | Dex 适配规则 `List<Clazz>`，无混淆可 `mutableListOf()` |
+
+### 可选配置
+
+| 成员 | 默认值 | 说明 |
+|------|--------|------|
+| `processName` | `""`（同包名） | 限定进程名，多进程 App 使用 |
+| `systemApp` | `false` | `true` 时不弹加载成功 Toast |
+| `minVersion` | `0` | 最低 `versionCode`，低于则拒绝 Hook |
+| `applicationName` | `"android.app.Application"` | 自定义 Application 类名；空字符串则用 `AndroidAppHelper.currentApplication()` |
+| `permissions` | 空 | 预留 |
+| `clazz` | 空 Map | **框架写入**，适配后的类/方法映射，不要手动改 |
+
+### 示例
 
 ```kotlin
-class MyAppHooker : HookerManifest() {
+class TargetAppHooker : HookerManifest() {
     override val packageName = "com.target.app"
     override val appName = "目标应用"
 
-  override fun hookLoadPackage() {
-        // 包级 Hook，在 PartHooker 之前执行
+    override fun hookLoadPackage() {
+        // 例如：Hook 全局静态初始化
     }
 
-    override var partHookers = mutableListOf<PartHooker>(
-        MyFeatureHooker(),
+    override var partHookers = mutableListOf(
+        BillHooker(),
+        LoginHooker(),
     )
 
-    override var rules = mutableListOf<Clazz>(
-        // Dex 定位规则，见 app/.../rules/QianjiRules.kt
-    )
+    override var rules = TargetRules.all.toMutableList()
 
-    override var minVersion = 0L  // 最低 versionCode，0 表示不限制
+    override var minVersion = 100L
 }
 ```
 
+---
+
+## 功能 Hook `PartHooker`
+
+按功能拆分 Hook，便于单独捕获异常。框架会依次调用每个 `PartHooker.hook()`。
+
+| 成员 | 说明 |
+|------|------|
+| `manifest` | 只读，当前 `HookerManifest`（懒加载） |
+| `hook()` | 注册 Xposed Hook，默认空实现 |
+
 ```kotlin
-class MyFeatureHooker : PartHooker() {
+class BillHooker : PartHooker() {
     override fun hook() {
-        Hooker.after("com.target.app.SomeClass", "someMethod") { param ->
-            // ...
+        Hooker.after("com.target.app.ui.MainActivity", "onCreate") { param ->
+            Logger.i("MainActivity created")
         }
     }
 }
 ```
 
----
-
-## 在本仓库构建
-
-```bash
-./gradlew :app:assembleDebug
-```
-
-安装 APK 后，在 LSPosed 中启用模块并勾选作用域包名。
+> 某个 `PartHooker.hook()` 抛异常时，框架会清除 Dex 适配缓存（`adaptation_version`），下次启动会重新适配。
 
 ---
 
-## 混淆配置
+## Hook 工具 `Hooker`
 
-`lib` 已提供：
+对 Xposed API 的封装，**失败时自动 catch 并打日志**，避免 `NoSuchMethodError` 等直接崩溃框架。
 
-- **`lib/consumer-rules.pro`**：宿主 app 开启 `minifyEnabled true` 时自动合并，保留 `net.ankio.xposed.lib.**`
-- **`lib/proguard-rules.pro`**：若 lib 自身 release 开启 R8，则不精简、不混淆 lib 内容
+`parameterTypes` 支持传 `Class<*>` 或类名字符串。未传 ClassLoader 时默认用 `AppRuntime.classLoader`。
 
-宿主 app 开启混淆示例：
+### 基础 Hook
+
+| 方法 | 时机 | 说明 |
+|------|------|------|
+| `before(clazz, method, *paramTypes) { }` | 方法执行前 | `clazz` 可为 `String` 或 `Class` |
+| `after(clazz, method, *paramTypes) { }` | 方法执行后 | 同上 |
 
 ```kotlin
-buildTypes {
-    release {
-        isMinifyEnabled = true
-        proguardFiles(
-            getDefaultProguardFile("proguard-android-optimize.txt"),
-            "proguard-rules.pro",
-        )
+// 字符串类名
+Hooker.before("com.target.app.Foo", "bar", String::class.java) { param ->
+    param.args[0] = "modified"
+}
+
+// Class 对象（适配后推荐）
+Hooker.after(clazz, "onCreate", Bundle::class.java) { param ->
+    Logger.d("result = ${param.result}")
+}
+```
+
+### 替换与拦截
+
+| 方法 | 说明 |
+|------|------|
+| `replace(clazz, method, *paramTypes) { }` | 完全替换方法体（`XC_MethodReplacement`） |
+| `replaceReturn(clazz, method, value, *paramTypes)` | 固定返回值 |
+
+```kotlin
+Hooker.replaceReturn("com.target.app.Util", "isVip", true)
+
+Hooker.replace(targetClass, "check") { param ->
+  param.result = null  // 在 replace 回调里设置返回值
+}
+```
+
+### 一次性 Hook
+
+| 方法 | 说明 |
+|------|------|
+| `onceBefore(clazz, method, *paramTypes) { → Boolean }` | 回调返回 `true` 时自动 unhook |
+| `onceAfter(clazz, method, *paramTypes) { → Boolean }` | 同上，after 时机 |
+| `onceBeforeNoParams(clazz, methodName) { }` | 按方法名匹配**所有重载**，执行一次后 unhook |
+| `onceAfterNoParams(clazz, methodName) { }` | 同上，after 时机 |
+
+`clazz` 参数支持 `String` 或 `Class<*>`。
+
+### 批量 Hook
+
+| 方法 | 说明 |
+|------|------|
+| `allMethodsBefore(clazz) { param, method → }` | 类上所有 declared 方法，before |
+| `allMethodsAfter(clazz) { param, method → }` | 类上所有 declared 方法，after |
+| `allMethodsEqBefore(clazz, methodName) { }` | 指定方法名的所有重载，before |
+| `allMethodsEqAfter(clazz, methodName) { }` | 指定方法名的所有重载，after |
+
+### 调试
+
+| 方法 | 说明 |
+|------|------|
+| `watch(clazz, methodFilter?, printStack?, printArgs?, printReturn?, maxStackDepth?)` | 监视类的方法调用，输出参数/返回值/堆栈到 Logcat |
+| `valueToString(value)` | 将任意对象格式化为可读字符串 |
+| `param.callOriginalMethod()` | 扩展函数，在 `replace` 回调中调用原方法 |
+
+```kotlin
+Hooker.watch("com.target.app.Foo", methodFilter = "login", maxStackDepth = 8)
+```
+
+### 工具
+
+| 方法 | 说明 |
+|------|------|
+| `loader(className, classLoader?)` | 加载类，默认 `AppRuntime.classLoader` |
+
+### `MethodHookParam` 常用操作
+
+```kotlin
+Hooker.before("com.target.app.Foo", "pay", Int::class.java) { param ->
+    val amount = param.args[0] as Int
+    param.args[0] = 0                    // 改参数
+    param.result = true                  // 改返回值（before 末尾生效）
+    param.throwable = RuntimeException() // 抛异常
+}
+```
+
+---
+
+## Dex 混淆适配
+
+目标 App 发布新版本后类名/方法名可能被混淆，通过 `Clazz` 规则在 APK 的 dex 里定位真实类名。
+
+### 自动适配（推荐）
+
+把规则放进 `HookerManifest.rules`，框架在 Hook 前自动处理：
+
+1. 校验 `minVersion`
+2. 读缓存（同版本 + 同规则指纹则跳过扫描）
+3. 首次：后台扫描 APK → 目标 App 内弹窗显示进度 → 成功则**重启目标 App**
+4. 结果写入 `HookerManifest.clazz`，供 `HookerClazz` / 手动读取
+
+手动清除缓存（例如规则改了但版本号没变）：
+
+```kotlin
+AdaptationUtils.clearCache()
+```
+
+### 规则模型 `Clazz`
+
+一条规则描述「如何找到一个类」。**所有非空条件之间是「与」关系**。
+
+| 字段 | 说明 |
+|------|------|
+| `name` | **规则 ID**，你自己起名，用于从 `manifest.clazz[name]` 取结果 |
+| `nameRule` | 类全名正则，如 `"com.foo.Bar"` 或 `"^\\w{2}\\..+"` |
+| `type` | `""` / `"interface"` / `"abstract"` / `"enum"` |
+| `fields` | 必须存在的字段列表 `ClazzField` |
+| `methods` | 必须存在的方法列表 `ClazzMethod` |
+| `strings` | 类字节码中必须出现的字符串常量 |
+
+### `ClazzField`（字段 / 方法参数）
+
+| 字段 | 说明 |
+|------|------|
+| `name` | 字段名，空则忽略 |
+| `type` | Java 全限定类型，如 `"java.lang.String"`，空则忽略 |
+
+### `ClazzMethod`（方法）
+
+| 字段 | 说明 |
+|------|------|
+| `name` | 方法名；构造函数写 `"constructor"` |
+| `returnType` | 返回值类型全名 |
+| `modifiers` | 与 `Method.getModifiers().toString()` 一致，指定后会走反射匹配 |
+| `parameters` | 参数类型列表（`ClazzField` 只填 `type` 即可） |
+| `regex` | 方法名正则 |
+| `strings` | 方法字节码内必须出现的字符串 |
+| `findName` | **结果键名**，适配后通过 `method(findName)` 取真实方法名 |
+
+### 规则示例
+
+```kotlin
+object TargetRules {
+    val all = listOf(
+        // 简单：类名固定
+        Clazz(
+            name = "MainActivity",
+            nameRule = "com.target.app.ui.MainActivity",
+        ),
+        // 混淆：类名正则 + 方法特征
+        Clazz(
+            name = "UserModel",
+            nameRule = "^\\w{0,2}\\..+",
+            methods = listOf(
+                ClazzMethod(name = "isLogin", returnType = "boolean"),
+                ClazzMethod(name = "isVip", returnType = "boolean"),
+            ),
+        ),
+        // 混淆方法：参数类型 + 方法名正则 + 字节码字符串
+        Clazz(
+            name = "BillParser",
+            nameRule = "com.target.app.bill.Parser",
+            methods = listOf(
+                ClazzMethod(
+                    findName = "parse",
+                    parameters = listOf(ClazzField(type = "java.lang.String")),
+                    regex = "^\\w{2}$",
+                    strings = listOf("bill_id", "amount"),
+                ),
+            ),
+        ),
+    )
+}
+```
+
+完整示例见仓库：`app/src/main/java/net/ankio/xposed/demo/rules/QianjiRules.kt`。
+
+### 手动扫描（高级）
+
+一般不需要，框架已封装。如需在模块 App 内测试规则：
+
+```kotlin
+val results = Dex.findClazz(
+    apkPath,           // 目标 APK 路径
+    classLoader,
+    rules,
+) { found, total, ruleName ->
+    Logger.i("进度 $found/$total: $ruleName")
+}
+// results: Map<规则name, ClazzResult>
+```
+
+| API | 说明 |
+|-----|------|
+| `Dex.findClazz(path, loader, rules, onProgress?)` | 批量查找 |
+| `Dex.findField(clazz, ClazzField)` | 在已加载类中找字段名 |
+| `Dex.findMethod(clazz, ClazzMethod)` | 在已加载类中找方法名 |
+| `Dex.clearDexCache()` | 清空 dex 解析缓存 |
+
+### 适配结果 `ClazzResult` / `MethodResult`
+
+```kotlin
+data class ClazzResult(
+    val clazzName: String,                              // 运行时类全名
+    val methodResults: HashMap<String, MethodResult>,   // key = findName
+)
+
+data class MethodResult(
+    val methodName: String,   // 运行时方法名
+)
+```
+
+读取方式：
+
+```kotlin
+val result = AppRuntime.manifest.clazz["MainActivity"]
+val className = result?.clazzName
+val parseMethod = result?.methodResults?.get("parse")?.methodName
+```
+
+---
+
+## 适配后取类名 `HookerClazz`
+
+封装「从适配结果取 Class / 方法名」的逻辑，适合每个混淆类写一个 Helper。
+
+| 方法 | 说明 |
+|------|------|
+| `clazz(name)` | 按规则 `name` 加载 `Class<*>`，失败抛异常 |
+| `method(clazzName, methodName)` | 取 `findName` 对应的运行时方法名 |
+| `clazz()` / `method(name)` | 用**当前子类 JVM 类名**作规则名（一般不推荐，请用 `clazz("MainActivity")`） |
+
+```kotlin
+object MainActivityHelper : HookerClazz() {
+    override var rule = TargetRules.mainActivityRule  // 对应 Clazz.name
+
+    fun hook() {
+        val cls = clazz("MainActivity")
+        Hooker.after(cls, "onCreate") { param ->
+            Logger.i("MainActivity hooked")
+        }
     }
 }
 ```
 
-`lib` 的 consumer 规则会随 AAR 传递，一般无需在 app 里重复 keep lib 包名。
+更常见的写法——直接在 `PartHooker` 里读 `manifest.clazz`：
+
+```kotlin
+class BillHooker : PartHooker() {
+    override fun hook() {
+        val clsName = manifest.clazz["BillParser"]?.clazzName ?: return
+        val parse = manifest.clazz["BillParser"]?.methodResults?.get("parse")?.methodName ?: return
+        Hooker.after(clsName, parse, String::class.java) { /* ... */ }
+    }
+}
+```
 
 ---
 
-## 核心 API 一览
+## 运行时上下文 `AppRuntime`
 
-| 类型 | 说明 |
+Hook 命中后可用，保存当前进程环境。**不要在模块自身进程依赖它**（只在目标 App 进程有效）。
+
+| 成员 | 说明 |
 |------|------|
-| `App` | Xposed 入口基类，`hookers` / `debug` / Toast 等 |
-| `HookerManifest` | 单包 Hook 配置：包名、规则、PartHooker 列表 |
-| `PartHooker` | 功能级 Hook 单元 |
-| `Hooker` | Xposed Hook 封装（before / after / replace / watch 等） |
-| `Dex.findClazz` | 按 `Clazz` 规则扫描 APK |
-| `AdaptationUtils` | 自动适配与 SharedPreferences 缓存 |
-| `HookerClazz` | 适配完成后按规则名取 Class / 方法名 |
-| `Logger` | 可注入的日志门面，默认 `NoOpLogger` → Logcat |
+| `application` | 目标 App 的 `Application`，可能为 `null` |
+| `classLoader` | 目标进程 ClassLoader |
+| `manifest` | 当前 `HookerManifest` |
+| `name` | 同 `manifest.appName` |
+| `modulePath` | 模块 APK 路径 |
+| `moduleSoPath` | native 库目录前缀 |
+| `hostApplicationId` | 模块 applicationId |
+| `debugMode` / `isDebugMode()` | 是否调试 |
+
+| 方法 | 说明 |
+|------|------|
+| `attachResource(context)` | 把模块 APK assets 挂到目标 Context（读模块资源时用） |
+| `restart()` | 重启目标 App 进程（适配完成后框架内部会调） |
+| `load(soName)` | 从 `moduleSoPath` 加载 `lib{soName}.so` |
+
+```kotlin
+// 在 PartHooker 里读模块 assets
+AppRuntime.attachResource(AppRuntime.application!!)
+```
 
 ---
 
-## 插件在其他仓库的目录示例
+## 本地存储 `DataUtils`
 
-```
-your-project/
-├── settings.gradle.kts      # includeBuild("../XposedLib/xposed-plugin")
-├── app/
-│   └── build.gradle.kts     # plugins { id("net.ankio.xposed") }
-└── lib/                     # 可选：拷贝或 composite 引用 XposedLib/lib
+数据存在**目标 App 的 SharedPreferences**（文件名 `HookerEnvironment`），按包名隔离。
+
+| 方法 | 说明 |
+|------|------|
+| `set(key, value)` | 写字符串 |
+| `get(key, def)` | 读字符串 |
+| `configString(key, def)` | 同 `get` |
+| `configBoolean(key, def)` | 读布尔（存 `"true"` / `"false"` 字符串） |
+
+框架内部用于 Dex 适配缓存（`adaptation_version` 等），你也可以存自己的配置：
+
+```kotlin
+DataUtils.set("my_flag", "true")
+if (DataUtils.configBoolean("my_flag")) { /* ... */ }
 ```
 
+---
+
+## 日志 `Logger`
+
+```kotlin
+Logger.d("debug")
+Logger.i("info")
+Logger.w("warn")
+Logger.e("error")
+Logger.e(exception)
 ```
-XposedLib/                   # 与本项目并列或作为 git submodule
-├── lib/
-└── xposed-plugin/
+
+| API | 说明 |
+|-----|------|
+| `Logger.install(logger)` | 替换实现，在 `App.setUpLogger()` 里调用 |
+| 默认 | `NoOpLogger` → Logcat，标签 `XposedLib`，可通过 `NoOpLogger.tag` 修改 |
+
+---
+
+## 其他工具
+
+### `MessageUtils.toast(msg)`
+
+在目标 App 主线程弹 Toast，并写 INFO 日志。`AppRuntime.application` 为 null 时不执行。
+
+### `ViewUtils.getViewById(rClass, view/activity, classLoader, id)`
+
+通过目标 App 的 R 类反射取 `findViewById`，Hook 自定义布局时用：
+
+```kotlin
+val tv = ViewUtils.getViewById(
+    "com.target.app.R$id",
+    activity,
+    AppRuntime.classLoader,
+    "tv_title",
+) as TextView
 ```
+
+### `NetSecurityUtils.allowCleartextTraffic()`
+
+框架启动时自动调用，允许目标 App 明文 HTTP（部分 App 调试时需要）。
+
+### `CoroutineUtils.withIO { }` / `withMain { }`
+
+库内部用于适配、Toast 等，你也可以在 Hook 里用：
+
+```kotlin
+CoroutineUtils.withIO {
+    // 后台任务
+    CoroutineUtils.withMain {
+        MessageUtils.toast("完成")
+    }
+}
+```
+
+### `VersionUtils`（一般无需直接调用）
+
+| 方法 | 说明 |
+|------|------|
+| `version()` | 返回目标 App `(versionCode, versionName)` |
+| `check(manifest)` | 是否满足 `manifest.minVersion` |
+
+---
+
+## Release 混淆
+
+引入 lib 后自带 `consumer-rules.pro`，宿主开启 `minifyEnabled true` 时**自动 keep** `net.ankio.xposed.lib.**`，通常无需额外配置。
+
+---
+
+## 常见问题
+
+**LSPosed 看不到模块 / 没有作用域**  
+重新编译安装 APK；确认 `xposed { scope(...) }` 非空。
+
+**Hook 没生效**  
+看 Logcat 标签 `XposedLib` / `HookerEnvironment`；若正在 Dex 适配，等弹窗完成并重启目标 App。
+
+**适配一直失败**  
+检查 `rules` 是否与当前 App 版本匹配；可调用 `AdaptationUtils.clearCache()` 后重试。
+
+**PartHooker 报错后 Hook 全挂**  
+框架会清适配缓存，修复代码后重启目标 App 会重新适配。
+
+**多进程 App 只 Hook 主进程**  
+在 `HookerManifest` 设置 `processName = "com.target.app:push"` 等。
+
+**自定义 Application**  
+设置 `applicationName = "com.target.app.MyApplication"`；若用默认 Application 逻辑，设为 `""`。
 
 ---
 
 ## 许可证
 
-Apache License 2.0（见各模块源文件头）
+Apache License 2.0
