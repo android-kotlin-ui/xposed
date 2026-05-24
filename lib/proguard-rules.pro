@@ -1,21 +1,38 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# XposedLib library ProGuard/R8 rules
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# 用于 lib 模块自身 release 构建（buildTypes.release.isMinifyEnabled = true 时生效）。
+# 策略：不对 lib 做任何精简、优化、混淆，完整保留 net.ankio.xposed.lib 包。
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# ---------- 全局：本模块不精简、不优化、不混淆 ----------
+-dontshrink
+-dontoptimize
+-dontobfuscate
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# ---------- lib 自身：完整保留 ----------
+-keep class net.ankio.xposed.lib.** { *; }
+-keep interface net.ankio.xposed.lib.** { *; }
+-keep enum net.ankio.xposed.lib.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Kotlin 元数据与反射
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod,Exceptions,*Annotation*
+
+# kotlinx.serialization
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keep,includedescriptorclasses class net.ankio.xposed.lib.**$$serializer { *; }
+-keepclassmembers class net.ankio.xposed.lib.** {
+    *** Companion;
+}
+-keepclasseswithmembers class net.ankio.xposed.lib.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# dexlib2
+-keep class org.jf.dexlib2.** { *; }
+-keep interface org.jf.dexlib2.** { *; }
+
+# Xposed（compileOnly，运行时由框架提供）
+-dontwarn de.robv.android.xposed.**
+
+# 调试堆栈可读性（可选，便于 release 包定位问题）
+-keepattributes SourceFile,LineNumberTable
