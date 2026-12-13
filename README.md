@@ -1,6 +1,6 @@
-# XposedLib
+# xposed
 
-[![JitPack](https://jitpack.io/v/AnkioTomas/XposedLib.svg)](https://jitpack.io/#AnkioTomas/XposedLib)
+[![JitPack](https://jitpack.io/v/android-kotlin-ui/xposed.svg)](https://jitpack.io/#android-kotlin-ui/xposed)
 
 Android Xposed / LSPosed 模块开发库。帮你自动生成模块元数据、挂接 Application、Dex 混淆适配，并提供统一的 Hook 工具链。
 
@@ -57,7 +57,7 @@ pluginManagement {
     resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "net.ankio.xposed") {
-                useModule("com.github.AnkioTomas.XposedLib:xposed-plugin:${requested.version}")
+                useModule("com.github.android-kotlin-ui.xposed:xposed-plugin:${requested.version}")
             }
         }
     }
@@ -73,7 +73,7 @@ dependencyResolutionManagement {
 }
 ```
 
-> 版本号见 [JitPack](https://jitpack.io/#AnkioTomas/XposedLib) 最新 Tag，lib 与 plugin 请保持一致。
+> 版本号见 [JitPack](https://jitpack.io/#android-kotlin-ui/xposed) 最新 Tag，lib 与 plugin 请保持一致。
 
 ### 2. 依赖与插件
 
@@ -86,7 +86,7 @@ plugins {
 }
 
 dependencies {
-    implementation("com.github.AnkioTomas.XposedLib:lib:1.0.0")
+    implementation("com.github.android-kotlin-ui.xposed:lib:1.0.0")
     compileOnly("de.robv.android.xposed:api:82")
 }
 

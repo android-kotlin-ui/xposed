@@ -57,7 +57,7 @@ android {
 
 xposed {
     entryClass.set("net.ankio.xposed.demo.DemoXposedEntry")
-    moduleDescription.set("XposedLib 演示：Dex 规则测试")
+    moduleDescription.set("xposed 演示：Dex 规则测试")
     minXposedVersion.set(93)
     scope(
         "com.mutangtech.qianji",

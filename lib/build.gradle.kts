@@ -19,7 +19,7 @@ plugins {
     `maven-publish`
 }
 
-group = findProperty("GROUP") ?: "com.github.AnkioTomas.XposedLib"
+group = findProperty("GROUP") ?: "com.github.android-kotlin-ui.xposed"
 version = findProperty("VERSION_NAME") ?: "unspecified"
 
 android {

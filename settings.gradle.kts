@@ -39,6 +39,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "XposedLib"
+rootProject.name = "xposed"
 include(":app")
 include(":lib")
