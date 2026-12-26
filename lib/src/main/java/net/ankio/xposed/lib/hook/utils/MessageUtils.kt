@@ -15,6 +15,7 @@
 
 package net.ankio.xposed.lib.hook.utils
 
+import android.app.Application
 import android.widget.Toast
 import net.ankio.xposed.lib.log.Logger
 import net.ankio.xposed.lib.hook.utils.CoroutineUtils.Companion.withMain
@@ -26,20 +27,23 @@ import net.ankio.xposed.lib.hook.utils.CoroutineUtils.Companion.withMain
  */
 object MessageUtils {
 
+    /** 实际的显示方式，在主线程调用；默认原生长 Toast，模块可替换成自己的样式。 */
+    var show: (Application, String) -> Unit = { application, msg ->
+        Toast.makeText(application, msg, Toast.LENGTH_LONG).show()
+    }
+
     /**
-     * 在目标应用中弹出长时 Toast，并写入 INFO 日志。
+     * 用 [show] 在目标应用中弹出提示，并写入 INFO 日志。
      *
      * [AppRuntime.application] 为 `null` 时不执行。
      *
      * @param msg 提示文案
      */
     fun toast(msg: String) {
-        if (AppRuntime.application == null) {
-            return
-        }
+        val application = AppRuntime.application ?: return
         withMain {
-            Toast.makeText(AppRuntime.application, msg, Toast.LENGTH_LONG).show()
-            Logger.i(msg)
+            show(application, msg)
+            Logger.i("Toast: $msg")
         }
     }
 }

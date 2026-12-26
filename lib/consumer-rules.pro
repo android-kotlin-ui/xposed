@@ -8,6 +8,9 @@
 -keep interface net.ankio.xposed.lib.** { *; }
 -keep enum net.ankio.xposed.lib.** { *; }
 
+# 模块入口类只被 assets/xposed_init 或 META-INF/xposed/java_init.list 以字符串引用，R8 看不到，不保留会被整个删除
+-keep class * extends net.ankio.xposed.lib.hook.App { <init>(); }
+
 # Kotlin 元数据与反射（Hooker、序列化、伴生对象等）
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod,Exceptions,*Annotation*
 
@@ -28,3 +31,4 @@
 
 # Xposed API 由宿主 compileOnly 提供，仅保留 lib 中对 Xposed 的引用签名
 -dontwarn de.robv.android.xposed.**
+-dontwarn io.github.libxposed.**

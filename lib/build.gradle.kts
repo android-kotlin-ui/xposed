@@ -37,6 +37,16 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    // 两套 Xposed API 各出一个 AAR，差异只在 src/legacy 和 src/modern 的 bridge 包
+    flavorDimensions += "xposed"
+    productFlavors {
+        create("legacy") {
+            dimension = "xposed"
+            isDefault = true
+        }
+        create("modern") { dimension = "xposed" }
+    }
+
     buildTypes {
         release {
             // lib 默认不开启 R8；若改为 true，使用 proguard-rules.pro（不精简、不混淆）
@@ -53,30 +63,38 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
+        singleVariant("legacyRelease") { withSourcesJar() }
+        singleVariant("modernRelease") { withSourcesJar() }
     }
 }
 
 afterEvaluate {
     publishing {
         publications {
-            create<MavenPublication>("release") {
-                from(components["release"])
-                groupId = project.group.toString()
-                artifactId = "lib"
-                version = project.version.toString()
+            // 旧坐标 lib 保持为 legacy，已接入的模块升级后行为不变
+            mapOf("legacy" to "lib", "modern" to "lib-modern").forEach { (flavor, artifact) ->
+                create<MavenPublication>(flavor) {
+                    from(components["${flavor}Release"])
+                    groupId = project.group.toString()
+                    artifactId = artifact
+                    version = project.version.toString()
+                }
             }
         }
     }
 }
 
 dependencies {
-    compileOnly(libs.xposed)
-    implementation(libs.androidx.core.ktx)
+    "legacyCompileOnly"(libs.xposed)
+    "modernCompileOnly"(libs.libxposed.api)
     implementation(libs.dexlib2)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
+    "testModernImplementation"(libs.libxposed.api)
 }

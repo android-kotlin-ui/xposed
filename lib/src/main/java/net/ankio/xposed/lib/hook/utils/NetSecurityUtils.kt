@@ -16,12 +16,12 @@
 package net.ankio.xposed.lib.hook.utils
 
 import android.security.NetworkSecurityPolicy
-import de.robv.android.xposed.XposedHelpers
+import net.ankio.xposed.lib.bridge.XposedHelpers
 
 /**
  * 目标应用网络安全策略调整工具。
  *
- * 部分被 Hook 应用默认禁止明文 HTTP；Hook 初始化时调用 [allowCleartextTraffic] 放宽限制。
+ * 部分被 Hook 应用默认禁止明文 HTTP；确实需要时由模块自行调用 [allowCleartextTraffic]，框架不会自动放开。
  */
 object NetSecurityUtils {
 

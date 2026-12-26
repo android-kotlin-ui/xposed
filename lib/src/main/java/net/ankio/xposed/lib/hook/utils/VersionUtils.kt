@@ -55,7 +55,7 @@ object VersionUtils {
      */
     fun check(manifest: HookerManifest): Boolean {
         val (code, name) = version()
-        Logger.i("app version code=$code, name=$name")
+        Logger.i("App version: code=$code, name=$name")
         if (manifest.minVersion == 0L) return true
         return code >= manifest.minVersion
     }

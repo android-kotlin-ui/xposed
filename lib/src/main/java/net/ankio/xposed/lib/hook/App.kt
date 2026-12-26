@@ -15,28 +15,23 @@
 
 package net.ankio.xposed.lib.hook
 
-import android.app.AndroidAppHelper
 import android.app.Application
 import android.app.Instrumentation
-import de.robv.android.xposed.IXposedHookLoadPackage
-import de.robv.android.xposed.IXposedHookZygoteInit
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import net.ankio.xposed.lib.bridge.XposedEntry
 import net.ankio.xposed.lib.hook.api.HookerManifest
 import net.ankio.xposed.lib.hook.hook.Hooker
 import net.ankio.xposed.lib.hook.utils.AdaptationUtils
 import net.ankio.xposed.lib.hook.utils.AppRuntime
 import net.ankio.xposed.lib.hook.utils.CoroutineUtils
-import net.ankio.xposed.lib.hook.utils.DataUtils
-import net.ankio.xposed.lib.hook.utils.DataUtils.set
 import net.ankio.xposed.lib.hook.utils.MessageUtils
-import net.ankio.xposed.lib.hook.utils.NetSecurityUtils
 import net.ankio.xposed.lib.log.Logger
 
 /**
  * Xposed 模块入口基类。
  *
- * 宿主在 Gradle `xposed { entryClass(...) }` 中声明 **本类的子类** 作为 `assets/xposed_init` 入口。
- * 子类负责配置 Hook 目标、日志、调试开关等；[handleLoadPackage] 与 [initZygote] 为 `final`，请勿覆盖。
+ * 宿主在 Gradle `xposed { entryClass(...) }` 中声明 **本类的子类** 作为模块入口。
+ * 子类负责配置 Hook 目标、日志、调试开关等。框架回调由 [XposedEntry] 接收：
+ * legacy 与 modern 两个版本各有一份实现，本类对两者完全相同。
  *
  * 典型用法：
  * ```kotlin
@@ -48,12 +43,13 @@ import net.ankio.xposed.lib.log.Logger
  * ```
  *
  * 执行顺序（命中作用域的包进程内）：
- * 1. [initZygote] — 记录模块 APK 路径
- * 2. [handleLoadPackage] — 匹配 [hookers]、[setUpLogger]、等待 Application 就绪
- * 3. [AdaptationUtils.autoAdaption] — Dex 规则适配（首次可能异步并重启目标应用）
- * 4. [startHooker] — 执行 [HookerManifest.hookLoadPackage] 与各 [PartHooker]
+ * 1. [XposedEntry] — 记录模块 APK 路径
+ * 2. [onLoadPackage] — 匹配 [hookers]、[setUpLogger]、等待 Application 就绪
+ * 3. [onApplicationReady] — 子类的进程级初始化
+ * 4. [AdaptationUtils.autoAdaption] — Dex 规则适配（首次可能异步并重启目标应用）
+ * 5. [startHooker] — 执行 [HookerManifest.hookLoadPackage] 与各 [PartHooker]
  */
-abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
+abstract class App : XposedEntry() {
 
     companion object {
         /** 库内部协程等组件使用的 Logcat 标签 */
@@ -63,17 +59,27 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
     /**
      * 安装日志实现。
      *
-     * 在 [handleLoadPackage] 命中目标包后、执行 Hook 逻辑前调用。
+     * 在 [onLoadPackage] 命中目标包后、执行 Hook 逻辑前调用，
+     * 此时 [AppRuntime.manifest] 与 [AppRuntime.classLoader] 已可用，[AppRuntime.application] 尚未就绪。
      * 默认空实现，使用 [Logger] 内置的 [net.ankio.xposed.lib.log.NoOpLogger]（输出到 `android.util.Log`）。
      * 子类可覆盖并调用 [Logger.install] 注入自定义实现（例如转发到 XposedBridge）。
      */
     open fun setUpLogger() = Unit
 
     /**
+     * 目标应用就绪、Dex 适配开始之前调用一次，在目标应用主线程执行。
+     *
+     * 用于放开明文流量、初始化 UI 组件等进程级准备工作。
+     *
+     * @param application 目标 [Application]；系统进程（`android`）为 `null`
+     */
+    open fun onApplicationReady(application: Application?) = Unit
+
+    /**
      * 需要 Hook 的目标应用清单。
      *
      * 按 [HookerManifest.packageName] 与 [HookerManifest.processName] 与当前加载包匹配；
-     * 未命中任一清单时 [handleLoadPackage] 直接返回。
+     * 未命中任一清单时 [onLoadPackage] 直接返回。
      */
     abstract val hookers: List<HookerManifest>
 
@@ -87,14 +93,14 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
     /**
      * Hook 初始化成功后，是否在目标应用内弹出 Toast 提示。
      *
-     * 不会对 [hostApplicationId] 对应包名、系统应用弹出。
+     * 不会对 [hostApplicationId] 对应包名、系统应用弹出。在后台线程读取，允许做网络或磁盘 IO。
      */
     abstract val showLoadSuccessToast: Boolean
 
     /**
      * 加载成功 Toast 的文案。
      *
-     * 仅当 [showLoadSuccessToast] 为 `true` 且用户未关闭 `load_success` 配置时显示。
+     * 仅当 [showLoadSuccessToast] 为 `true` 且全部 Hook 初始化成功时显示。
      */
     abstract val loadSuccessMessage: String
 
@@ -106,39 +112,26 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
     abstract val hostApplicationId: String
 
     /**
-     * Zygote 初始化回调（Xposed 框架调用）。
-     *
-     * 记录模块 APK 路径到 [AppRuntime.modulePath]，供后续加载资源等使用。
-     * 子类不可覆盖。
-     *
-     * @param startupParam Xposed 启动参数，含 `modulePath`；可能为 `null`
-     */
-    final override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam?) {
-        AppRuntime.modulePath = startupParam?.modulePath ?: ""
-    }
-
-    /**
-     * 目标包加载回调（Xposed 框架调用）。
+     * 目标包加载回调（由 [XposedEntry] 转发）。
      *
      * 根据包名/进程名在 [hookers] 中查找目标；匹配后安装日志、挂接 Application、
-     * 执行 Dex 适配并启动各 Hooker。子类不可覆盖。
-     *
-     * @param lpparam 当前被加载应用的包名、进程名、ClassLoader 等
+     * 执行 Dex 适配并启动各 Hooker。
      */
-    final override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        val targetApp = findTargetApp(lpparam.packageName, lpparam.processName) ?: return
+    final override fun onLoadPackage(packageName: String?, processName: String?, classLoader: ClassLoader) {
+        val targetApp = findTargetApp(packageName, processName) ?: return
+        AppRuntime.classLoader = classLoader
+        AppRuntime.manifest = targetApp
         setUpLogger()
-        AppRuntime.classLoader = lpparam.classLoader
         hookAppContext(targetApp) { application ->
-            val classLoader = application?.classLoader ?: lpparam.classLoader
-            AppRuntime.init(application, classLoader, targetApp, debug, hostApplicationId)
+            AppRuntime.init(application, application?.classLoader ?: classLoader, targetApp, debug, hostApplicationId)
             Logger.i(
-                "Init hook: ${AppRuntime.name}, app path: ${AppRuntime.application?.applicationInfo?.sourceDir}",
+                "Init hook: ${targetApp.packageName}, app path: ${AppRuntime.application?.applicationInfo?.sourceDir}",
             )
-            NetSecurityUtils.allowCleartextTraffic()
+
+            onApplicationReady(application)
 
             if (!AdaptationUtils.autoAdaption(targetApp)) {
-                Logger.w("Auto adaptation failed, ${AppRuntime.manifest.appName} will not be hooked")
+                Logger.w("Auto adaptation failed, ${targetApp.packageName} will not be hooked")
                 return@hookAppContext
             }
 
@@ -146,64 +139,31 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
         }
     }
 
+    private var hookedApplication = false
+
     /**
-     * 在目标进程获得可用的 [Application] 实例后执行 [callback]。
+     * 在目标应用的 [Application] 就绪（`onCreate` 之后）时执行 [callback]，只执行一次。
      *
-     * - `packageName == "android"`：系统进程，无 Application，直接 `callback(null)`
-     * - [HookerManifest.applicationName] 为空：使用 [AndroidAppHelper.currentApplication]
-     * - 否则：Hook [Instrumentation.callApplicationOnCreate]，在 `Application.onCreate` 之后回调
-     *
-     * @param manifest 当前命中的 Hook 清单
-     * @param callback 收到 Application 后执行的逻辑；系统 Hook 时参数为 `null`
+     * 系统进程（`packageName == "android"`）没有 Application，直接 `callback(null)`。
      */
     private fun hookAppContext(
         manifest: HookerManifest,
         callback: (Application?) -> Unit,
     ) {
-        Logger.d("start hook app context")
-        when {
-            manifest.packageName == "android" -> callback(null)
-            manifest.applicationName.isEmpty() -> {
-                Logger.d("Using default Application: ${manifest.appName}")
-                callback(AndroidAppHelper.currentApplication())
-            }
-            else -> hookCustomApplication(manifest, callback)
+        if (manifest.packageName == "android") {
+            callback(null)
+            return
         }
-    }
-
-    /** 是否已对自定义 Application 完成一次性 Hook，避免 `onCreate` 重复触发 */
-    private var hookedApplication = false
-
-    /**
-     * Hook 指定 [HookerManifest.applicationName] 对应 Application 的 `onCreate` 完成时机。
-     *
-     * 通过 [Instrumentation.callApplicationOnCreate] 后置回调拿到真实 [Application] 实例。
-     * Hook 失败时仅打日志，不调用 [callback]。
-     *
-     * @param manifest 目标清单，提供期望的 Application 类名
-     * @param callback Application 就绪后的回调
-     */
-    private fun hookCustomApplication(
-        manifest: HookerManifest,
-        callback: (Application?) -> Unit,
-    ) {
-        try {
-            Hooker.after(
-                Instrumentation::class.java,
-                "callApplicationOnCreate",
-                Application::class.java,
-            ) { param ->
-                if (hookedApplication) return@after
-                hookedApplication = true
-                val application = param.args[0] as Application
-                Logger.d(
-                    "Hook Application success: ${manifest.applicationName} -> ${application.javaClass.name}",
-                )
-                callback(application)
-            }
-        } catch (e: Throwable) {
-            Logger.i("Hook Application failed: ${manifest.applicationName}, error: ${e.message}")
-            Logger.e(e)
+        Hooker.after(
+            Instrumentation::class.java,
+            "callApplicationOnCreate",
+            Application::class.java,
+        ) { param ->
+            if (hookedApplication) return@after
+            hookedApplication = true
+            val application = param.args[0] as Application
+            Logger.d("Hook Application success: ${manifest.packageName} -> ${application.javaClass.name}")
+            callback(application)
         }
     }
 
@@ -230,14 +190,16 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
      * 执行 Hook 初始化：清单级入口、各 [PartHooker]，以及可选的成功 Toast。
      *
      * 先调用 [HookerManifest.hookLoadPackage]，再依次执行 [HookerManifest.partHookers]。
-     * 某个 PartHooker 失败时会清除 `adaptation_version` 缓存以便下次重新适配。
+     * 单个失败只记日志，不影响其余 Hook，也不清除适配缓存：规则和 APK 没变，重扫结果必然相同。
      *
      * @param manifest 已适配完成的 Hook 清单
      */
     private fun startHooker(manifest: HookerManifest) {
+        var failed = 0
         try {
             manifest.hookLoadPackage()
         } catch (e: Throwable) {
+            failed++
             Logger.e(e)
         }
 
@@ -248,22 +210,24 @@ abstract class App : IXposedHookLoadPackage, IXposedHookZygoteInit {
                 hooker.hook()
                 Logger.d("Part hooker init success: $hookerName")
             } catch (e: Throwable) {
-                Logger.d("Part hooker error: ${e.message}")
-                Logger.e(e)
-                set("adaptation_version", "0")
+                failed++
+                Logger.e("Part hooker error: $hookerName", e)
             }
         }
 
-        Logger.d("Hook init success, ${AppRuntime.manifest.appName}")
+        if (failed > 0) {
+            Logger.w("Hook init finished with $failed failure(s), ${manifest.packageName}")
+            return
+        }
+        Logger.d("Hook init success, ${manifest.packageName}")
 
         if (
             !manifest.systemApp &&
             manifest.packageName != AppRuntime.hostApplicationId &&
-            AppRuntime.hostApplicationId.isNotEmpty() &&
-            showLoadSuccessToast
+            AppRuntime.hostApplicationId.isNotEmpty()
         ) {
-            CoroutineUtils.withMain {
-                MessageUtils.toast(loadSuccessMessage)
+            CoroutineUtils.withIO {
+                if (showLoadSuccessToast) MessageUtils.toast(loadSuccessMessage)
             }
         }
     }

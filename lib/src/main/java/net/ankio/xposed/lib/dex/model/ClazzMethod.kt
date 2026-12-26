@@ -28,12 +28,12 @@ data class ClazzMethod(
     val returnType: String = "",
     /**
      * 方法修饰符的字符串形式，需与 [java.lang.reflect.Method.getModifiers] 的 `toString()` 结果一致；
-     * 为空则忽略。指定此项时将强制走反射匹配路径。
+     * 为空则忽略。
      */
     val modifiers: String = "",
     /** 参数列表，按声明顺序排列；为空则忽略参数匹配 */
     val parameters: List<ClazzField> = listOf(),
-    /** 方法名的正则表达式，用于 [net.ankio.xposed.lib.dex.Dex.findMethod]；为空则忽略 */
+    /** 方法名的正则表达式（整串匹配），为空则忽略 */
     val regex: String = "",
     /** 方法字节码中必须出现的字符串常量列表，全部命中才算匹配 */
     val strings: List<String> = listOf(),

@@ -19,13 +19,15 @@ import net.ankio.xposed.lib.dex.model.Clazz
 import net.ankio.xposed.lib.dex.model.ClazzField
 import net.ankio.xposed.lib.dex.model.ClazzMethod
 import net.ankio.xposed.lib.dex.result.MethodResult
+import org.jf.dexlib2.AccessFlags
 import org.jf.dexlib2.dexbacked.DexBackedClassDef
 import org.jf.dexlib2.dexbacked.DexBackedMethod
+import java.lang.reflect.Modifier
 
 /**
  * Dex 匹配与类型转换的内部扩展函数集合。
  *
- * 供 [Dex] 在扫描 APK 时做类名/字段/方法预检与反射路径辅助，不对外直接使用。
+ * 供 [Dex] 在扫描 APK 时匹配类、字段、方法，不对外直接使用。
  */
 
 /** dex 访问标志：接口 */
@@ -69,16 +71,22 @@ internal fun dexTypeToJava(descriptor: String): String =
     }
 
 /**
- * 判断当前规则是否必须使用反射才能完成匹配。
+ * 判断当前规则是否需要匹配枚举常量名。
  *
- * 以下情况无法仅靠 dex 元数据完成：
- * - 枚举类型且需要匹配枚举常量名
- * - 任意方法规则指定了 [ClazzMethod.modifiers]
- *
- * @return 为 `true` 时需要调用 [ClassLoader.loadClass]
+ * 混淆后 dex 字段名与枚举常量名不同，常量名只能加载类之后读取，是唯一需要反射的条件。
  */
-internal fun Clazz.needsReflection(): Boolean =
-    (type == "enum" && fields.isNotEmpty()) || methods.any { it.modifiers.isNotEmpty() }
+internal fun Clazz.matchesEnumConstants(): Boolean = type == "enum" && fields.isNotEmpty()
+
+/**
+ * 换算成 [java.lang.reflect.Method.getModifiers] 的值。
+ *
+ * dex 用独立标志位表示 `synchronized` 方法，反射会把它折算回 [Modifier.SYNCHRONIZED] 并去掉高 16 位。
+ */
+private fun DexBackedMethod.javaModifiers(): Int {
+    val synchronized =
+        if (AccessFlags.DECLARED_SYNCHRONIZED.isSet(accessFlags)) Modifier.SYNCHRONIZED else 0
+    return (accessFlags or synchronized) and 0xffff
+}
 
 /**
  * 根据 dex 访问标志判断类是否满足 [type] 约束。
@@ -113,7 +121,7 @@ internal fun DexBackedClassDef.matchesDexField(field: ClazzField): Boolean {
 }
 
 /**
- * 判断 dex 方法是否满足 [rule] 规则（不含修饰符匹配）。
+ * 判断 dex 方法是否满足 [rule] 规则。
  *
  * @param rule 方法匹配规则
  * @return 是否匹配
@@ -121,6 +129,8 @@ internal fun DexBackedClassDef.matchesDexField(field: ClazzField): Boolean {
 internal fun DexBackedMethod.matchesDexMethodRule(rule: ClazzMethod): Boolean {
     val dexName = if (rule.name == "constructor") "<init>" else rule.name
     if (rule.name.isNotEmpty() && name != dexName) return false
+    if (rule.regex.isNotEmpty() && !Regex(rule.regex).matches(name)) return false
+    if (rule.modifiers.isNotEmpty() && javaModifiers().toString() != rule.modifiers) return false
     if (rule.returnType.isNotEmpty() && rule.name != "constructor") {
         if (dexTypeToJava(returnType) != rule.returnType) return false
     }
@@ -140,26 +150,17 @@ internal fun DexBackedMethod.matchesDexMethodRule(rule: ClazzMethod): Boolean {
 }
 
 /**
- * 在加载类之前，用 dex 元数据对整条 [rule] 做预检。
- *
- * 通过预检的候选类才会进入反射路径，用于减少 [ClassLoader.loadClass] 调用次数。
+ * 用 dex 元数据检查 [rule] 的类级条件（种类、字段、字符串），方法由 [buildMethodResultsFromDex] 匹配。
  *
  * @param rule 类查找规则
  * @return 是否通过 dex 层预检
  */
 internal fun DexBackedClassDef.passesDexPreCheck(rule: Clazz): Boolean {
     if (!matchesDexClassType(rule.type)) return false
-    if (rule.fields.isNotEmpty() && !rule.fields.all { matchesDexField(it) }) return false
+    if (!rule.matchesEnumConstants() && !rule.fields.all { matchesDexField(it) }) return false
     if (rule.strings.isNotEmpty()) {
         val strings = getStrings()
         if (!rule.strings.all { required -> strings.any { it == required } }) return false
-    }
-    if (rule.methods.isNotEmpty()) {
-        if (!rule.methods.all { method ->
-                method.modifiers.isEmpty() && methods.any { it.matchesDexMethodRule(method) }
-            }) {
-            return false
-        }
     }
     return true
 }

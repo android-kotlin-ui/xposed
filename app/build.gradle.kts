@@ -40,6 +40,16 @@ android {
         buildConfig = true
     }
 
+    // legacy：旧版 API 82；modern：新版 libxposed API 102。applicationId 相同，用户装其中一个
+    flavorDimensions += "xposed"
+    productFlavors {
+        create("legacy") {
+            dimension = "xposed"
+            isDefault = true
+        }
+        create("modern") { dimension = "xposed" }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -68,7 +78,8 @@ xposed {
 
 dependencies {
     implementation(project(":lib"))
-    compileOnly(libs.xposed)
+    "legacyCompileOnly"(libs.xposed)
+    "modernCompileOnly"(libs.libxposed.api)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)

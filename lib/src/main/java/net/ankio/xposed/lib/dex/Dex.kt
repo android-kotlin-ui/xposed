@@ -15,23 +15,19 @@
 
 package net.ankio.xposed.lib.dex
 
-import net.ankio.xposed.lib.log.Logger
 import net.ankio.xposed.lib.dex.model.Clazz
 import net.ankio.xposed.lib.dex.model.ClazzField
 import net.ankio.xposed.lib.dex.model.ClazzMethod
 import net.ankio.xposed.lib.dex.result.ClazzResult
-import net.ankio.xposed.lib.dex.result.MethodResult
-import org.jf.dexlib2.dexbacked.DexBackedClassDef
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import java.io.BufferedInputStream
-import java.lang.reflect.Modifier
 import java.util.zip.ZipFile
 
 /**
  * Dex 类查找工具。
  *
  * 从 APK（ZIP）中解析 dex，按 [Clazz] 规则批量定位混淆后的类与方法。
- * 优先使用 dex 元数据预过滤，仅在必要时通过 [ClassLoader] 反射加载类。
+ * 全部条件都在 dex 元数据上匹配，只有枚举常量名需要通过 [ClassLoader] 加载类。
  */
 object Dex {
 
@@ -104,8 +100,8 @@ object Dex {
      * 全部规则找到后提前结束扫描。
      *
      * @param path APK 文件路径
-     * @param classLoader 用于加载候选类以完成反射校验的 ClassLoader
-     * @param rules 类查找规则列表
+     * @param classLoader 用于加载枚举候选类的 ClassLoader
+     * @param rules 类查找规则列表，[Clazz.name] 不可重复
      * @param onProgress 进度回调：`(已找到数, 规则总数, 刚命中的规则名)`
      * @return 键为 [Clazz.name]，值为对应查找结果
      */
@@ -115,6 +111,7 @@ object Dex {
         rules: List<Clazz>,
         onProgress: ((found: Int, total: Int, ruleName: String) -> Unit)? = null,
     ): HashMap<String, ClazzResult> {
+        require(rules.distinctBy { it.name }.size == rules.size) { "规则 name 不可重复或漏填" }
         val results = HashMap<String, ClazzResult>()
         val pending = rules.map { rule ->
             CompiledRule(
@@ -134,15 +131,12 @@ object Dex {
                     if (!compiled.matchesName(className)) continue
                     if (!classDef.passesDexPreCheck(compiled.rule)) continue
 
-                    val result = if (compiled.rule.needsReflection()) {
-                        matchWithReflection(classDef, className, compiled.rule, classLoader)
-                    } else {
-                        val methods = classDef.buildMethodResultsFromDex(compiled.rule)
-                            ?: continue
-                        ClazzResult(className, methods)
-                    } ?: continue
+                    val methods = classDef.buildMethodResultsFromDex(compiled.rule) ?: continue
+                    if (compiled.rule.matchesEnumConstants() &&
+                        !hasEnumConstants(className, compiled.rule, classLoader)
+                    ) continue
 
-                    results[compiled.rule.name] = result
+                    results[compiled.rule.name] = ClazzResult(className, methods)
                     iterator.remove()
                     onProgress?.invoke(results.size, rules.size, compiled.rule.name)
                 }
@@ -153,57 +147,16 @@ object Dex {
     }
 
     /**
-     * 通过反射对已通过 dex 预检的候选类做完整规则校验。
+     * 判断枚举类是否包含规则要求的全部常量；按常量名匹配，不受字段混淆影响。
      *
-     * @param classDef dex 类定义，用于提取方法内字符串常量
-     * @param className Java 全限定类名
-     * @param rule 类查找规则
-     * @param classLoader 类加载器
-     * @return 匹配成功返回 [ClazzResult]，否则 `null`
+     * 加载候选类可能因依赖缺失抛出 [LinkageError]，视为不匹配并继续扫描。
      */
-    private fun matchWithReflection(
-        classDef: DexBackedClassDef,
-        className: String,
-        rule: Clazz,
-        classLoader: ClassLoader,
-    ): ClazzResult? {
-        val clazz = runCatching { classLoader.loadClass(className) }.getOrNull() ?: return null
-
-        val matchType = rule.type.isEmpty() || when (rule.type) {
-            "interface" -> clazz.isInterface
-            "abstract" -> Modifier.isAbstract(clazz.modifiers)
-            "enum" -> clazz.isEnum
-            else -> true
-        }
-        if (!matchType) return null
-
-        if (rule.type == "enum" && clazz.isEnum) {
-            val enumConstants = clazz.enumConstants ?: return null
-            val matchEnumFields = rule.fields.all { field ->
-                enumConstants.any { enumConstant ->
-                    (enumConstant as Enum<*>).name == field.name
-                }
-            }
-            if (matchEnumFields) {
-                return ClazzResult(clazz.name)
-            }
-        }
-
-        val matchFields = rule.fields.isEmpty() || rule.fields.all { findFieldIsExist(clazz, it) }
-        if (!matchFields) return null
-
-        val methods = HashMap<String, MethodResult>()
-        val matchMethods = rule.methods.isEmpty() || rule.methods.all { method ->
-            val m = findMethodIsExist(clazz, method, classDef) ?: return null
-            if (method.findName.isNotEmpty()) {
-                methods[method.findName] = m
-            }
-            true
-        }
-        if (!matchMethods) return null
-
-        return ClazzResult(clazz.name, methods)
-    }
+    private fun hasEnumConstants(className: String, rule: Clazz, classLoader: ClassLoader): Boolean =
+        runCatching {
+            val names = classLoader.loadClass(className).enumConstants.orEmpty()
+                .map { (it as Enum<*>).name }
+            names.containsAll(rule.fields.map { it.name })
+        }.getOrDefault(false)
 
     /**
      * 在已加载的类中查找满足规则的字段，并返回实际字段名。
@@ -225,28 +178,9 @@ object Dex {
     }
 
     /**
-     * 判断已加载的类中是否存在满足 [field] 规则的字段。
-     *
-     * @param clazz 已加载的类
-     * @param field 字段匹配规则
-     * @return 是否存在匹配字段
-     */
-    private fun findFieldIsExist(
-        clazz: Class<*>,
-        field: ClazzField,
-    ): Boolean {
-        if (field.name.isEmpty() && field.type.isEmpty()) return false
-        return runCatching {
-            clazz.declaredFields.any { f ->
-                val matchName = field.name.isEmpty() || f.name == field.name
-                val matchType = field.type.isEmpty() || f.type.name == field.type
-                matchName && matchType
-            }
-        }.getOrElse { false }
-    }
-
-    /**
      * 在已加载的类中查找满足规则的方法名。
+     *
+     * 只使用 `regex`、`returnType`、`modifiers`、`parameters`；`name` 和 `strings` 不参与匹配。
      *
      * @param clazz 已加载的类
      * @param clazzMethod 方法匹配规则
@@ -273,70 +207,5 @@ object Dex {
                 matchName && matchReturnType && matchModifiers && matchParameters
             }?.name.orEmpty()
         }.getOrElse { "" }
-    }
-
-    /**
-     * 判断已加载的类中是否存在满足 [clazzMethod] 规则的方法。
-     *
-     * 支持构造函数（[ClazzMethod.name] 为 `constructor`）及方法体内字符串常量校验。
-     *
-     * @param clazz 已加载的类
-     * @param clazzMethod 方法匹配规则
-     * @param classDef dex 类定义，用于字符串常量提取
-     * @return 匹配成功返回 [MethodResult]，否则 `null`
-     */
-    private fun findMethodIsExist(
-        clazz: Class<*>,
-        clazzMethod: ClazzMethod,
-        classDef: DexBackedClassDef,
-    ): MethodResult? {
-        if (clazzMethod.name.isEmpty() && clazzMethod.returnType.isEmpty() &&
-            clazzMethod.modifiers.isEmpty() && clazzMethod.parameters.isEmpty()
-        ) {
-            return null
-        }
-
-        return runCatching {
-            if (clazzMethod.name == "constructor") {
-                clazz.declaredConstructors.forEach { constructor ->
-                    if (clazzMethod.parameters.isEmpty() ||
-                        (constructor.parameters.size == clazzMethod.parameters.size &&
-                            constructor.parameters.mapIndexed { index, param ->
-                                param.type.name == clazzMethod.parameters[index].type
-                            }.all { it })
-                    ) {
-                        return MethodResult(constructor.name)
-                    }
-                }
-                return null
-            }
-            clazz.declaredMethods.forEach { method ->
-                val matchName = clazzMethod.name.isEmpty() || method.name == clazzMethod.name
-                if (!matchName) return@forEach
-                val matchReturnType =
-                    clazzMethod.returnType.isEmpty() || method.returnType.name == clazzMethod.returnType
-                if (!matchReturnType) return@forEach
-                val matchModifiers =
-                    clazzMethod.modifiers.isEmpty() || method.modifiers.toString() == clazzMethod.modifiers
-                if (!matchModifiers) return@forEach
-                val matchParameters = clazzMethod.parameters.isEmpty() || (
-                    method.parameters.size == clazzMethod.parameters.size &&
-                        method.parameters.mapIndexed { index, param ->
-                            param.type.name == clazzMethod.parameters[index].type
-                        }.all { it }
-                    )
-                if (!matchParameters) return@forEach
-
-                if (clazzMethod.strings.isNotEmpty()) {
-                    val strings = classDef.getMethodStrings(method)
-                    val matchString = clazzMethod.strings.all { required ->
-                        strings.any { it == required }
-                    }
-                    if (!matchString) return@forEach
-                }
-                return MethodResult(method.name)
-            }
-            null
-        }.getOrElse { null }
     }
 }

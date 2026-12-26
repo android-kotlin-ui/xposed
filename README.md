@@ -4,6 +4,8 @@
 
 Android Xposed / LSPosed 模块开发库。帮你自动生成模块元数据、挂接 Application、Dex 混淆适配，并提供统一的 Hook 工具链。
 
+同一份模块代码可以同时打出旧版 API（82）和新版 API（102）两个安装包，见[新旧两版 API](#新旧两版-api)。
+
 **适合谁用**：正在写 Xposed 模块、需要 Hook 第三方 App（尤其类名被混淆）的开发者。
 
 ---
@@ -12,6 +14,7 @@ Android Xposed / LSPosed 模块开发库。帮你自动生成模块元数据、�
 
 - [环境要求](#环境要求)
 - [接入项目](#接入项目)
+- [新旧两版 API](#新旧两版-api)
 - [整体流程](#整体流程)
 - [Gradle 插件 `xposed { }`](#gradle-插件-xposed--)
 - [入口类 `App`](#入口类-app)
@@ -36,7 +39,7 @@ Android Xposed / LSPosed 模块开发库。帮你自动生成模块元数据、�
 | Android | `minSdk 30` |
 | 构建 | AGP 8+、Kotlin |
 | 运行 | LSPosed 等 Xposed 兼容框架 |
-| 编译 | `de.robv.android.xposed:api`（`compileOnly`） |
+| 编译 | legacy：`de.robv.android.xposed:api:82`；modern：`io.github.libxposed:api:102.0.0`（均为 `compileOnly`） |
 
 ---
 
@@ -94,9 +97,11 @@ xposed {
     entryClass.set("com.example.myapp.MyXposedEntry")
     moduleDescription.set("我的 Xposed 模块")
     minXposedVersion.set(93)
-    scope("com.target.app", BuildConfig.APPLICATION_ID)
+    scope("com.target.app", "com.example.myapp")  // Gradle 脚本里没有 BuildConfig，写包名字面量
 }
 ```
+
+以上只出旧版安装包。要同时支持新版 API，看[新旧两版 API](#新旧两版-api)。
 
 ### 3. 最小代码结构
 
@@ -112,16 +117,70 @@ app/src/main/java/com/example/myapp/
 
 ---
 
+## 新旧两版 API
+
+| | legacy | modern |
+|---|---|---|
+| Xposed API | `de.robv.android.xposed` 82 | `io.github.libxposed` 102（最低 101） |
+| 依赖坐标 | `lib` | `lib-modern` |
+| 入口声明 | `assets/xposed_init` 和 Manifest meta-data | `META-INF/xposed/{java_init.list,module.prop,scope.list}` |
+| 系统进程的作用域 | `android` 和 `system` | `system` |
+
+新版框架**禁止**模块调用 `de.robv.android.xposed`，所以两版不能合成一个包，要分开打包，由用户按自己的框架下载。两个包的 `applicationId` 相同，可以互相覆盖安装。
+
+### 同时出两个包
+
+声明 `legacy`、`modern` 两个 flavor。插件认 `modern` 这个名字：叫这个名字的生成新版元数据，其余一律生成旧版。
+
+```kotlin
+android {
+    flavorDimensions += "xposed"
+    productFlavors {
+        create("legacy") { dimension = "xposed"; isDefault = true }
+        create("modern") { dimension = "xposed" }
+    }
+}
+
+dependencies {
+    "legacyImplementation"("com.github.android-kotlin-ui.xposed:lib:<版本>")
+    "legacyCompileOnly"("de.robv.android.xposed:api:82")
+
+    "modernImplementation"("com.github.android-kotlin-ui.xposed:lib-modern:<版本>")
+    "modernCompileOnly"("io.github.libxposed:api:102.0.0")
+}
+```
+
+`./gradlew assembleRelease` 会同时产出两个 APK。只出新版时，只声明 `modern` 一个 flavor。
+
+### 代码怎么写
+
+`App`、`Hooker`、`PartHooker` 等在两版里完全一样。要直接用 Xposed API 时，从 `net.ankio.xposed.lib.bridge` 引入，不要引 `de.robv`：
+
+| 名字 | legacy | modern |
+|------|--------|--------|
+| `XposedHelpers` | 框架原类 | 库自带，只有下列函数 |
+| `XposedBridge` | 框架原类 | `hookMethod`、`invokeOriginalMethod`、`log` |
+| `MethodHook` | `XC_MethodHook` | 同名回调 |
+| `MethodHookParam` | `XC_MethodHook.MethodHookParam` | 成员同名，没有 `setObjectExtra` |
+| `Unhook` | `XC_MethodHook.Unhook` | 框架的 `HookHandle`，都有 `unhook()` |
+
+modern 的 `XposedHelpers` 提供：`findClass`、`findAndHookMethod(Class, …)`、`callMethod`、`callStaticMethod`、`newInstance`、`getObjectField`、`setObjectField`、`getDoubleField`、`setDoubleField`、`getStaticObjectField`。重载选择和异常类型与旧版一致；用了其他函数，modern 会编译失败。
+
+legacy 的这些名字都是 `typealias`，直接指向框架原类，旧模块不改代码也能继续用。
+
+---
+
 ## 整体流程
 
 目标应用进程被加载时，框架按以下顺序执行（**你不需要手写这些步骤**）：
 
 ```
-initZygote          → 记录模块 APK 路径
-handleLoadPackage   → 按包名/进程名匹配 hookers
+框架加载模块        → 记录模块 APK 路径
+onLoadPackage       → 按包名/进程名匹配 hookers
 setUpLogger         → 安装日志（可自定义）
-等待 Application    → 挂接 onCreate 或使用当前 Application
+等待 Application    → 挂接 Instrumentation.callApplicationOnCreate（系统进程直接继续）
 AppRuntime.init     → 写入运行时上下文
+onApplicationReady  → 你的进程级初始化（可选）
 Dex 自动适配        → 首次扫描 APK，弹窗进度，成功后重启目标 App
 hookLoadPackage()   → 包级 Hook
 PartHooker.hook()   → 各功能 Hook
@@ -140,14 +199,16 @@ Toast（可选）       → 加载成功提示
 | `@array/xposed_scope` | LSPosed 作用域包名列表 |
 | Manifest meta-data | `xposedmodule`、`xposeddescription`、`xposedminversion`、`xposedscope` |
 
+`modern` flavor 改为生成 `META-INF/xposed` 下的三个文件，模块描述写入 `android:description`。
+
 ### 配置项
 
 | 属性 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | `entryClass` | `String` | 是 | — | 继承 `App` 的入口类全名 |
 | `moduleDescription` | `String` | 否 | `""` | 模块描述，显示在 Xposed 管理器 |
-| `minXposedVersion` | `Int` | 否 | `93` | 最低 Xposed 接口版本 |
-| `scope(...)` | 包名 | 否 | — | 作用域，可传多个 |
+| `minXposedVersion` | `Int` | 否 | `93` | 最低 Xposed 接口版本，仅 legacy 使用 |
+| `scope(...)` | 包名 | 否 | — | 作用域，可传多个；系统进程写 `android`，插件自动处理：legacy 补上 `system`（Vector 2.2 只认它），modern 换成 `system` |
 | `generateManifest` | `Boolean` | 否 | `true` | 是否自动生成 Manifest meta-data |
 
 ```kotlin
@@ -164,7 +225,7 @@ xposed {
 
 ## 入口类 `App`
 
-继承 `App`，作为 `xposed_init` 入口。**不要**覆盖 `handleLoadPackage` / `initZygote`（框架已 `final`）。
+继承 `App`，作为模块入口，两版 API 共用。框架回调（`handleLoadPackage`、`onPackageReady` 等）已由库接管并声明为 `final`。
 
 ### 必须实现的属性
 
@@ -172,7 +233,7 @@ xposed {
 |------|------|------|
 | `hookers` | `List<HookerManifest>` | 要 Hook 的目标应用列表 |
 | `debug` | `Boolean` | 是否调试模式，写入 `AppRuntime.debugMode` |
-| `showLoadSuccessToast` | `Boolean` | Hook 成功后是否在目标 App 弹 Toast |
+| `showLoadSuccessToast` | `Boolean` | Hook 成功后是否在目标 App 弹 Toast；在后台线程读取，可以做 IO |
 | `loadSuccessMessage` | `String` | Toast 文案 |
 | `hostApplicationId` | `String` | 模块自身 `applicationId`，用于跳过对模块自身的 Toast |
 
@@ -180,7 +241,8 @@ xposed {
 
 | 方法 | 说明 |
 |------|------|
-| `setUpLogger()` | 自定义日志，默认输出到 Logcat（标签 `XposedLib`） |
+| `setUpLogger()` | 自定义日志，默认输出到 Logcat（标签 `XposedLib`）；此时可读 `AppRuntime.manifest` |
+| `onApplicationReady(application)` | Application 就绪后、Dex 适配前调用一次，做进程级初始化；系统进程传 `null` |
 
 ### 示例
 
@@ -231,7 +293,7 @@ class MyXposedEntry : App() {
 | `processName` | `""`（同包名） | 限定进程名，多进程 App 使用 |
 | `systemApp` | `false` | `true` 时不弹加载成功 Toast |
 | `minVersion` | `0` | 最低 `versionCode`，低于则拒绝 Hook |
-| `applicationName` | `"android.app.Application"` | 自定义 Application 类名；空字符串则用 `AndroidAppHelper.currentApplication()` |
+| `applicationName` | `"android.app.Application"` | 已不起作用，仅为源码兼容保留；自定义 Application 会自动识别 |
 | `permissions` | 空 | 预留 |
 | `clazz` | 空 Map | **框架写入**，适配后的类/方法映射，不要手动改 |
 
@@ -278,13 +340,13 @@ class BillHooker : PartHooker() {
 }
 ```
 
-> 某个 `PartHooker.hook()` 抛异常时，框架会清除 Dex 适配缓存（`adaptation_version`），下次启动会重新适配。
+> 某个 `PartHooker.hook()` 抛异常时只记日志，其余 `PartHooker` 照常执行，适配缓存保留；有失败时不弹加载成功 Toast。
 
 ---
 
 ## Hook 工具 `Hooker`
 
-对 Xposed API 的封装，**失败时自动 catch 并打日志**，避免 `NoSuchMethodError` 等直接崩溃框架。
+对 Xposed API 的封装，**注册失败时自动 catch 并打日志**，避免 `NoSuchMethodError` 等直接崩溃框架。
 
 `parameterTypes` 支持传 `Class<*>` 或类名字符串。未传 ClassLoader 时默认用 `AppRuntime.classLoader`。
 
@@ -311,14 +373,14 @@ Hooker.after(clazz, "onCreate", Bundle::class.java) { param ->
 
 | 方法 | 说明 |
 |------|------|
-| `replace(clazz, method, *paramTypes) { }` | 完全替换方法体（`XC_MethodReplacement`） |
+| `replace(clazz, method, *paramTypes) { }` | 完全替换方法体，回调抛出的异常会传给调用方 |
 | `replaceReturn(clazz, method, value, *paramTypes)` | 固定返回值 |
 
 ```kotlin
 Hooker.replaceReturn("com.target.app.Util", "isVip", true)
 
 Hooker.replace(targetClass, "check") { param ->
-  param.result = null  // 在 replace 回调里设置返回值
+    param.result = false  // 返回值；不设置则返回 null，基本类型返回值必须设置
 }
 ```
 
@@ -327,8 +389,8 @@ Hooker.replace(targetClass, "check") { param ->
 | 方法 | 说明 |
 |------|------|
 | `onceBefore(clazz, method, *paramTypes) { → Boolean }` | 回调返回 `true` 时自动 unhook |
-| `onceAfter(clazz, method, *paramTypes) { → Boolean }` | 同上，after 时机 |
-| `onceBeforeNoParams(clazz, methodName) { }` | 按方法名匹配**所有重载**，执行一次后 unhook |
+| `onceAfter(clazz, method, *paramTypes) { → Boolean }` | 同上，after 时机；与 `onceBefore` 互不影响 |
+| `onceBeforeNoParams(clazz, methodName) { }` | 按方法名匹配**所有重载**，每个重载各执行一次后 unhook，回调抛异常也算已执行 |
 | `onceAfterNoParams(clazz, methodName) { }` | 同上，after 时机 |
 
 `clazz` 参数支持 `String` 或 `Class<*>`。
@@ -382,11 +444,11 @@ Hooker.before("com.target.app.Foo", "pay", Int::class.java) { param ->
 把规则放进 `HookerManifest.rules`，框架在 Hook 前自动处理：
 
 1. 校验 `minVersion`
-2. 读缓存（同版本 + 同规则指纹则跳过扫描）
+2. 读缓存（版本号、目标 APK 安装路径、规则内容都没变则跳过扫描）
 3. 首次：后台扫描 APK → 目标 App 内弹窗显示进度 → 成功则**重启目标 App**
 4. 结果写入 `HookerManifest.clazz`，供 `HookerClazz` / 手动读取
 
-手动清除缓存（例如规则改了但版本号没变）：
+规则任何字段改动、目标 App 重新安装或升级，都会自动重新适配。需要强制重扫时：
 
 ```kotlin
 AdaptationUtils.clearCache()
@@ -398,9 +460,9 @@ AdaptationUtils.clearCache()
 
 | 字段 | 说明 |
 |------|------|
-| `name` | **规则 ID**，你自己起名，用于从 `manifest.clazz[name]` 取结果 |
+| `name` | **规则 ID**，你自己起名，用于从 `manifest.clazz[name]` 取结果；同一批规则内不可重复，重复直接报错 |
 | `nameRule` | 类全名正则，如 `"com.foo.Bar"` 或 `"^\\w{2}\\..+"` |
-| `type` | `""` / `"interface"` / `"abstract"` / `"enum"` |
+| `type` | `""` / `"interface"` / `"abstract"` / `"enum"`；枚举的 `fields` 按**常量名**匹配，不受字段混淆影响 |
 | `fields` | 必须存在的字段列表 `ClazzField` |
 | `methods` | 必须存在的方法列表 `ClazzMethod` |
 | `strings` | 类字节码中必须出现的字符串常量 |
@@ -418,9 +480,9 @@ AdaptationUtils.clearCache()
 |------|------|
 | `name` | 方法名；构造函数写 `"constructor"` |
 | `returnType` | 返回值类型全名 |
-| `modifiers` | 与 `Method.getModifiers().toString()` 一致，指定后会走反射匹配 |
+| `modifiers` | 与 `Method.getModifiers().toString()` 一致，如 `public static` 为 `"9"` |
 | `parameters` | 参数类型列表（`ClazzField` 只填 `type` 即可） |
-| `regex` | 方法名正则 |
+| `regex` | 方法名正则，整串匹配 |
 | `strings` | 方法字节码内必须出现的字符串 |
 | `findName` | **结果键名**，适配后通过 `method(findName)` 取真实方法名 |
 
@@ -555,7 +617,7 @@ Hook 命中后可用，保存当前进程环境。**不要在模块自身进程�
 | `manifest` | 当前 `HookerManifest` |
 | `name` | 同 `manifest.appName` |
 | `modulePath` | 模块 APK 路径 |
-| `moduleSoPath` | native 库目录前缀 |
+| `moduleSoPath` | native 库目录前缀（以 `/` 结尾），框架不会填，用 `load` 前自行赋值 |
 | `hostApplicationId` | 模块 applicationId |
 | `debugMode` / `isDebugMode()` | 是否调试 |
 
@@ -607,13 +669,23 @@ Logger.e(exception)
 | `Logger.install(logger)` | 替换实现，在 `App.setUpLogger()` 里调用 |
 | 默认 | `NoOpLogger` → Logcat，标签 `XposedLib`，可通过 `NoOpLogger.tag` 修改 |
 
+默认实现只写 Logcat。想让日志出现在框架管理器的「模块日志」里，方便用户导出反馈，就在自己的 `Logger` 实现里调用 `XposedBridge.log(msg)`（从 `net.ankio.xposed.lib.bridge` 引入，两版通用）。modern 版用的是框架自己的标签，在 Logcat 里搜 `XposedLib` 搜不到。
+
+库输出的日志都是英文，用包名标识目标 App，例如 `Hook init success, com.target.app`。
+
 ---
 
 ## 其他工具
 
 ### `MessageUtils.toast(msg)`
 
-在目标 App 主线程弹 Toast，并写 INFO 日志。`AppRuntime.application` 为 null 时不执行。
+在目标 App 主线程弹 Toast，并写一条 INFO 日志（`Toast: 文案`）。`AppRuntime.application` 为 null 时不执行。
+
+默认用系统 Toast，要换成自己的样式就在 `onApplicationReady` 里替换：
+
+```kotlin
+MessageUtils.show = { application, msg -> MyToast.show(application, msg) }
+```
 
 ### `ViewUtils.getViewById(rClass, view/activity, classLoader, id)`
 
@@ -621,7 +693,7 @@ Logger.e(exception)
 
 ```kotlin
 val tv = ViewUtils.getViewById(
-    "com.target.app.R$id",
+    "com.target.app.R\$id",
     activity,
     AppRuntime.classLoader,
     "tv_title",
@@ -630,7 +702,7 @@ val tv = ViewUtils.getViewById(
 
 ### `NetSecurityUtils.allowCleartextTraffic()`
 
-框架启动时自动调用，允许目标 App 明文 HTTP（部分 App 调试时需要）。
+允许目标 App 明文 HTTP。框架**不会**自动调用，需要时在 `onApplicationReady()` 或 `hookLoadPackage()` 里自行调用：它会放宽整个目标 App 的网络策略。
 
 ### `CoroutineUtils.withIO { }` / `withMain { }`
 
@@ -656,7 +728,10 @@ CoroutineUtils.withIO {
 
 ## Release 混淆
 
-引入 lib 后自带 `consumer-rules.pro`，宿主开启 `minifyEnabled true` 时**自动 keep** `net.ankio.xposed.lib.**`，通常无需额外配置。
+引入 lib 后自带 `consumer-rules.pro`，宿主开启 `minifyEnabled true` 时**自动 keep** `net.ankio.xposed.lib.**` 和继承 `App` 的入口类，通常无需额外配置。
+
+> [!WARNING]
+> modern 包里不要自己用 lambda 调 `framework.hook(...).intercept { }`，请用 `Hooker` 或 `XposedBridge.hookMethod`。libxposed 是 `compileOnly`，R8 看不到它的接口，会把 lambda 里的 `intercept` 当成没人调用而删掉。构建照样成功，但目标进程会报 `AbstractMethodError` 崩溃；Hook 的是系统进程时手机会反复重启。**上线前务必实测 release 包**，debug 包没有这个问题。
 
 ---
 
@@ -665,20 +740,41 @@ CoroutineUtils.withIO {
 **LSPosed 看不到模块 / 没有作用域**  
 重新编译安装 APK；确认 `xposed { scope(...) }` 非空。
 
+**系统进程的 Hook 没生效**  
+在框架里确认已勾选「系统」并重启手机。覆盖安装不会更新已保存的作用域，老用户升级后要手动勾选一次。
+
 **Hook 没生效**  
-看 Logcat 标签 `XposedLib` / `HookerEnvironment`；若正在 Dex 适配，等弹窗完成并重启目标 App。
+看日志（默认在 Logcat 标签 `XposedLib`，协程异常在 `HookerEnvironment`）：有 `Hook init success` 说明已加载，有 `Adaptation failed` 说明适配失败，都没有说明模块没进这个进程，先检查作用域。若正在 Dex 适配，等弹窗完成并重启目标 App。
 
 **适配一直失败**  
 检查 `rules` 是否与当前 App 版本匹配；可调用 `AdaptationUtils.clearCache()` 后重试。
 
-**PartHooker 报错后 Hook 全挂**  
-框架会清适配缓存，修复代码后重启目标 App 会重新适配。
+**某个 PartHooker 报错**  
+只影响它自己，按日志 `Part hooker error` 修复后重启目标 App 即可。
 
 **多进程 App 只 Hook 主进程**  
 在 `HookerManifest` 设置 `processName = "com.target.app:push"` 等。
 
 **自定义 Application**  
-设置 `applicationName = "com.target.app.MyApplication"`；若用默认 Application 逻辑，设为 `""`。
+无需配置，框架在 `Application.onCreate` 之后取得实际实例。
+
+---
+
+## 升级说明
+
+新增 `lib-modern`（API 102）。`lib` 仍是旧版 API 82，坐标和用法不变，不需要新版就不用改任何东西。
+
+从 1.0.0 升级时，以下行为有变化：
+
+- `ClazzMethod.regex` 以前被忽略，现在真正参与匹配；写错的正则会导致适配失败。
+- `ClazzMethod.modifiers` 以前永远匹配不上，现在可用。
+- 规则 `name` 重复会抛 `IllegalArgumentException`，以前是互相覆盖后一直适配失败。
+- 框架不再自动放开明文 HTTP，依赖它的模块要自己调用 `NetSecurityUtils.allowCleartextTraffic()`。
+- `showLoadSuccessToast` 和 `loadSuccessMessage` 改为在后台线程读取。
+- `PartHooker` 失败不再清适配缓存。
+- 作用域写了 `android` 的，legacy 包会同时声明 `system`。
+- 库的日志统一为英文，按旧文案搜索日志的脚本要改。
+- 缓存指纹变了，升级后每个目标 App 会重新适配并重启一次。
 
 ---
 

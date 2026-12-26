@@ -6,14 +6,13 @@
 package net.ankio.xposed.demo
 
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
 import net.ankio.xposed.demo.xposed.QianJi
 import net.ankio.xposed.lib.hook.App
 import net.ankio.xposed.lib.hook.api.HookerManifest
 import net.ankio.xposed.lib.log.Logger
 
 /**
- * Xposed 入口：继承 [App]，在 `xposed_init` 中加载。
+ * Xposed 入口：继承 [App]，legacy 与 modern 共用。
  */
 class DemoXposedEntry : App() {
 

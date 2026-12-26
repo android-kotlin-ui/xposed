@@ -41,27 +41,25 @@ object DataUtils {
     /**
      * 写入字符串配置项。
      *
-     * 当 [AppRuntime.manifest.packageName] 为 `"android"` 或 [AppRuntime.application] 为 `null` 时不执行。
+     * [AppRuntime.application] 为 `null`（系统进程或尚未初始化）时不执行。
      *
      * @param key 配置键
      * @param value 配置值
      */
     fun set(key: String, value: String) {
-        if (AppRuntime.manifest.packageName == "android" || AppRuntime.application == null) return
         prefs()?.edit()?.putString(key, value)?.apply()
     }
 
     /**
      * 读取字符串配置项。
      *
-     * 当 [AppRuntime.manifest.packageName] 为 `"android"` 或 [AppRuntime.application] 为 `null` 时返回 [def]。
+     * [AppRuntime.application] 为 `null`（系统进程或尚未初始化）时返回 [def]。
      *
      * @param key 配置键
      * @param def 键不存在或无法访问 prefs 时的默认值
      * @return 存储的字符串，或 [def]
      */
     fun get(key: String, def: String = ""): String {
-        if (AppRuntime.manifest.packageName == "android" || AppRuntime.application == null) return def
         return prefs()?.getString(key, def) ?: def
     }
 

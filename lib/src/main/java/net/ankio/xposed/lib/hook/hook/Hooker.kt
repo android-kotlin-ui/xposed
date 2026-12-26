@@ -15,13 +15,15 @@
 
 package net.ankio.xposed.lib.hook.hook
 
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XC_MethodReplacement
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import net.ankio.xposed.lib.bridge.MethodHook
+import net.ankio.xposed.lib.bridge.MethodHookParam
+import net.ankio.xposed.lib.bridge.Unhook
+import net.ankio.xposed.lib.bridge.XposedBridge
+import net.ankio.xposed.lib.bridge.XposedHelpers
 import net.ankio.xposed.lib.log.Logger
 import net.ankio.xposed.lib.hook.utils.AppRuntime
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Xposed Hook 封装工具。
@@ -33,8 +35,8 @@ import java.lang.reflect.Method
  */
 object Hooker {
 
-    /** 一次性 Hook 的 [XC_MethodHook.Unhook] 注册表，键为「类-方法-参数」指纹 */
-    private val hookMap = HashMap<String, XC_MethodHook.Unhook>()
+    /** 尚未完成的一次性 Hook；键为「方法 + 是否 before」，同键重复注册时新的替换旧的 */
+    private val onceHooks = ConcurrentHashMap<Pair<Method, Boolean>, OnceHook>()
 
     /**
      * 加载类。
@@ -44,7 +46,7 @@ object Hooker {
      * @return 已加载的 [Class]
      */
     fun loader(clazz: String, classloader: ClassLoader? = null): Class<*> {
-        return classloader?.loadClass(clazz) ?: AppRuntime.classLoader.loadClass(clazz)
+        return (classloader ?: AppRuntime.classLoader).loadClass(clazz)
     }
 
     /**
@@ -82,7 +84,7 @@ object Hooker {
         clazz: String,
         method: String,
         vararg parameterTypes: Any = emptyArray(),
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
+        hook: (MethodHookParam) -> Unit
     ) {
         try {
             val loadedClass = loader(clazz, AppRuntime.classLoader)
@@ -108,20 +110,20 @@ object Hooker {
         clazz: Class<*>,
         method: String,
         vararg parameterTypes: Class<*> = emptyArray(),
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
+        hook: (MethodHookParam) -> Unit
     ) {
         try {
             XposedHelpers.findAndHookMethod(
                 clazz,
                 method,
                 *parameterTypes,
-                object : XC_MethodHook() {
+                object : MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         hook(param)
                     }
                 })
         } catch (e: Throwable) {
-            Logger.e("Error hooking method before: $clazz.$method - ${e.message}", e)
+            Logger.e("Error hooking method after: $clazz.$method - ${e.message}", e)
         }
     }
 
@@ -136,7 +138,7 @@ object Hooker {
         clazz: String,
         method: String,
         vararg parameterTypes: Any = emptyArray(),
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
+        hook: (MethodHookParam) -> Unit
     ) {
         try {
             val loadedClass = loader(clazz, AppRuntime.classLoader)
@@ -160,14 +162,14 @@ object Hooker {
         clazz: Class<*>,
         method: String,
         vararg parameterTypes: Class<*> = emptyArray(),
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
+        hook: (MethodHookParam) -> Unit
     ) {
         try {
             XposedHelpers.findAndHookMethod(
                 clazz,
                 method,
                 *parameterTypes,
-                object : XC_MethodHook() {
+                object : MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         hook(param)
                     }
@@ -188,25 +190,10 @@ object Hooker {
         clazz: Class<*>,
         method: String,
         vararg parameterTypes: Class<*> = emptyArray(),
-        hook: (XC_MethodHook.MethodHookParam) -> Boolean
+        hook: (MethodHookParam) -> Boolean
     ) {
         try {
-            val hookKey = "$clazz-$method-${parameterTypes.joinToString()}"
-            hookMap[hookKey]?.unhook()
-            val unhook = XposedHelpers.findAndHookMethod(
-                clazz,
-                method,
-                *parameterTypes,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val result = hook(param)
-                        if (result) {
-                            hookMap[hookKey]?.unhook()
-                            hookMap.remove(hookKey)
-                        }
-                    }
-                })
-            hookMap[hookKey] = unhook
+            hookOnce(clazz.getDeclaredMethod(method, *parameterTypes), before = false, hook)
         } catch (e: Throwable) {
             Logger.e("Error hooking once method after: $clazz.$method - ${e.message}", e)
         }
@@ -223,25 +210,10 @@ object Hooker {
         clazz: Class<*>,
         method: String,
         vararg parameterTypes: Class<*> = emptyArray(),
-        hook: (XC_MethodHook.MethodHookParam) -> Boolean
+        hook: (MethodHookParam) -> Boolean
     ) {
         try {
-            val hookKey = "$clazz-$method-${parameterTypes.joinToString()}"
-            hookMap[hookKey]?.unhook()
-            val unhook = XposedHelpers.findAndHookMethod(
-                clazz,
-                method,
-                *parameterTypes,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val result = hook(param)
-                        if (result) {
-                            hookMap[hookKey]?.unhook()
-                            hookMap.remove(hookKey)
-                        }
-                    }
-                })
-            hookMap[hookKey] = unhook
+            hookOnce(clazz.getDeclaredMethod(method, *parameterTypes), before = true, hook)
         } catch (e: Throwable) {
             Logger.e("Error hooking once method before: $clazz.$method - ${e.message}", e)
         }
@@ -254,11 +226,11 @@ object Hooker {
      */
     fun allMethodsBefore(
         clazz: Class<*>,
-        hook: (XC_MethodHook.MethodHookParam, Method) -> Any?
+        hook: (MethodHookParam, Method) -> Any?
     ) {
         clazz.declaredMethods.forEach { method ->
             try {
-                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                XposedBridge.hookMethod(method, object : MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         hook(param, method)
                     }
@@ -276,11 +248,11 @@ object Hooker {
      */
     fun allMethodsAfter(
         clazz: Class<*>,
-        hook: (XC_MethodHook.MethodHookParam, Method) -> Any?
+        hook: (MethodHookParam, Method) -> Any?
     ) {
         clazz.declaredMethods.forEach { method ->
             try {
-                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                XposedBridge.hookMethod(method, object : MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         hook(param, method)
                     }
@@ -300,10 +272,10 @@ object Hooker {
     fun allMethodsEqBefore(
         clazz: Class<*>,
         methodName: String,
-        hook: (XC_MethodHook.MethodHookParam, Method) -> Any?
+        hook: (MethodHookParam, Method) -> Any?
     ) {
         clazz.declaredMethods.filter { it.name == methodName }.forEach { method ->
-            XposedBridge.hookMethod(method, object : XC_MethodHook() {
+            XposedBridge.hookMethod(method, object : MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     hook(param, method)
                 }
@@ -320,10 +292,10 @@ object Hooker {
     fun allMethodsEqAfter(
         clazz: Class<*>,
         methodName: String,
-        hook: (XC_MethodHook.MethodHookParam, Method) -> Any?
+        hook: (MethodHookParam, Method) -> Any?
     ) {
         clazz.declaredMethods.filter { it.name == methodName }.forEach { method ->
-            XposedBridge.hookMethod(method, object : XC_MethodHook() {
+            XposedBridge.hookMethod(method, object : MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     hook(param, method)
                 }
@@ -362,7 +334,7 @@ object Hooker {
         clazz: String,
         method: String,
         vararg parameterTypes: Any,
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
+        hook: (MethodHookParam) -> Unit
     ) {
         try {
             val loadedClass = loader(clazz, AppRuntime.classLoader)
@@ -388,15 +360,21 @@ object Hooker {
         clazz: Class<*>,
         method: String,
         vararg parameterTypes: Class<*>,
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
+        hook: (MethodHookParam) -> Unit
     ) {
         XposedHelpers.findAndHookMethod(
             clazz,
             method,
             *parameterTypes,
-            object : XC_MethodReplacement() {
-                override fun replaceHookedMethod(param: MethodHookParam) {
-                    hook(param)
+            object : MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    try {
+                        hook(param)
+                        // 回调没有设置结果时也要跳过原方法，此时返回 null
+                        param.result = param.result
+                    } catch (e: Throwable) {
+                        param.throwable = e
+                    }
                 }
             }
         )
@@ -445,7 +423,11 @@ object Hooker {
             clazz,
             method,
             *parameterTypes,
-            XC_MethodReplacement.returnConstant(value)
+            object : MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    param.result = value
+                }
+            }
         )
     }
 
@@ -453,26 +435,89 @@ object Hooker {
      * 调用原始方法执行，只有在replace里面可能需要。
      * 一般情况下使用 before函数并使用it.setResult(null)来阻止方法执行。
      */
-    fun XC_MethodHook.MethodHookParam.callOriginalMethod(): Any? {
+    fun MethodHookParam.callOriginalMethod(): Any? {
         return XposedBridge.invokeOriginalMethod(this.method, this.thisObject, this.args)
     }
 
-    /**
-     * 生成Hook的唯一键
-     * @param clazz 类对象或类名
-     * @param method 方法名
-     * @param parameterTypes 参数类型数组
-     * @return Hook的唯一标识字符串
-     */
-    private fun generateHookKey(
+    /** 注册一次性 Hook：[hook] 返回 true 后解除 */
+    private fun hookOnce(
+        method: Method,
+        before: Boolean,
+        hook: (MethodHookParam) -> Boolean
+    ) {
+        val key = method to before
+        val once = OnceHook(before, hook)
+        onceHooks.put(key, once)?.cancel()
+        once.attach(XposedBridge.hookMethod(method, once))
+    }
+
+    private class OnceHook(
+        private val before: Boolean,
+        private val hook: (MethodHookParam) -> Boolean
+    ) : MethodHook() {
+
+        @Volatile
+        private var done = false
+
+        @Volatile
+        private var unhook: Unhook? = null
+
+        /** 方法可能在注册返回前就被其他线程触发，所以要补查一次 [done] */
+        fun attach(handle: Unhook) {
+            unhook = handle
+            if (done) handle.unhook()
+        }
+
+        fun cancel() {
+            done = true
+            unhook?.unhook()
+        }
+
+        override fun beforeHookedMethod(param: MethodHookParam) {
+            if (before) fire(param)
+        }
+
+        override fun afterHookedMethod(param: MethodHookParam) {
+            if (!before) fire(param)
+        }
+
+        private fun fire(param: MethodHookParam) {
+            if (done || !hook(param)) return
+            cancel()
+            onceHooks.values.remove(this)
+        }
+    }
+
+    /** 对名为 [methodName] 的每个重载各注册一次；回调抛异常也算已执行 */
+    private fun hookOnceByName(
         clazz: Any,
-        method: String,
-        parameterTypes: Array<out Any> = emptyArray()
-    ): String =
-        "$clazz-$method-${parameterTypes.joinToString()}"
+        methodName: String,
+        before: Boolean,
+        hook: (MethodHookParam) -> Unit
+    ) {
+        try {
+            val targetClass = when (clazz) {
+                is String -> loader(clazz)
+                is Class<*> -> clazz
+                else -> throw IllegalArgumentException("Invalid class type")
+            }
+            targetClass.declaredMethods.filter { it.name == methodName }.forEach { method ->
+                hookOnce(method, before) { param ->
+                    try {
+                        hook(param)
+                    } catch (e: Throwable) {
+                        Logger.e("Error in once hook: $method", e)
+                    }
+                    true
+                }
+            }
+        } catch (e: Throwable) {
+            Logger.e("Error hooking method: $clazz.$methodName", e)
+        }
+    }
 
     /**
-     * 一次性在方法执行前进行Hook，按方法名匹配所有重载方法
+     * 一次性在方法执行前进行Hook，按方法名匹配所有重载，每个重载各执行一次
      * @param clazz 要Hook的类（可以是Class对象或类名字符串）
      * @param methodName 要Hook的方法名
      * @param hook Hook处理函数
@@ -480,40 +525,11 @@ object Hooker {
     fun onceBeforeNoParams(
         clazz: Any,
         methodName: String,
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
-    ) {
-        try {
-            val targetClass = when (clazz) {
-                is String -> loader(clazz, AppRuntime.classLoader)
-                is Class<*> -> clazz
-                else -> throw IllegalArgumentException("Invalid class type")
-            }
-
-            targetClass.declaredMethods
-                .filter { it.name == methodName }
-                .forEach { method ->
-                    val hookKey = generateHookKey(targetClass, methodName, method.parameterTypes)
-                    hookMap[hookKey]?.unhook()
-
-                    val unhook = XposedBridge.hookMethod(method, object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) {
-                            hook(param)
-                            hookMap[hookKey]?.unhook()
-                            hookMap.remove(hookKey)
-                        }
-                    })
-                    hookMap[hookKey] = unhook
-                }
-        } catch (e: Throwable) {
-            when (e) {
-                is ClassNotFoundException -> Logger.e("Class not found: $clazz", e)
-                else -> Logger.e("Error hooking method: $clazz.$methodName", e)
-            }
-        }
-    }
+        hook: (MethodHookParam) -> Unit
+    ) = hookOnceByName(clazz, methodName, before = true, hook)
 
     /**
-     * 一次性在方法执行后进行Hook，按方法名匹配所有重载方法
+     * 一次性在方法执行后进行Hook，按方法名匹配所有重载，每个重载各执行一次
      * @param clazz 要Hook的类（可以是Class对象或类名字符串）
      * @param methodName 要Hook的方法名
      * @param hook Hook处理函数
@@ -521,37 +537,8 @@ object Hooker {
     fun onceAfterNoParams(
         clazz: Any,
         methodName: String,
-        hook: (XC_MethodHook.MethodHookParam) -> Unit
-    ) {
-        try {
-            val targetClass = when (clazz) {
-                is String -> loader(clazz, AppRuntime.classLoader)
-                is Class<*> -> clazz
-                else -> throw IllegalArgumentException("Invalid class type")
-            }
-
-            targetClass.declaredMethods
-                .filter { it.name == methodName }
-                .forEach { method ->
-                    val hookKey = generateHookKey(targetClass, methodName, method.parameterTypes)
-                    hookMap[hookKey]?.unhook()
-
-                    val unhook = XposedBridge.hookMethod(method, object : XC_MethodHook() {
-                        override fun afterHookedMethod(param: MethodHookParam) {
-                            hook(param)
-                            hookMap[hookKey]?.unhook()
-                            hookMap.remove(hookKey)
-                        }
-                    })
-                    hookMap[hookKey] = unhook
-                }
-        } catch (e: Throwable) {
-            when (e) {
-                is ClassNotFoundException -> Logger.e("Class not found: $clazz", e)
-                else -> Logger.e("Error hooking method: $clazz.$methodName", e)
-            }
-        }
-    }
+        hook: (MethodHookParam) -> Unit
+    ) = hookOnceByName(clazz, methodName, before = false, hook)
 
     /**
      * 监视类的所有方法调用，打印详细信息
@@ -577,9 +564,9 @@ object Hooker {
                 else -> throw IllegalArgumentException("Invalid class type: must be String or Class<*>")
             }
 
-            Logger.d("🔍 开始监视类: ${targetClass.name}")
-            Logger.d("   过滤器: ${methodFilter ?: "无（监视所有方法）"}")
-            Logger.d("   堆栈: $printStack | 参数: $printArgs | 返回: $printReturn")
+            Logger.d("Watching class: ${targetClass.name}")
+            Logger.d("Watch options: filter=${methodFilter ?: "none"}")
+            Logger.d("Watch options: stack=$printStack, args=$printArgs, return=$printReturn")
 
             var hookedCount = 0
             targetClass.declaredMethods
@@ -588,16 +575,16 @@ object Hooker {
                 }
                 .forEach { method ->
                     try {
-                        XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                        XposedBridge.hookMethod(method, object : MethodHook() {
                             override fun beforeHookedMethod(param: MethodHookParam) {
                                 val sb = StringBuilder()
                                 sb.append("\n" + "=".repeat(80) + "\n")
-                                sb.append("📞 方法调用: ${targetClass.simpleName}.${method.name}\n")
+                                sb.append("Method called: ${targetClass.simpleName}.${method.name}\n")
                                 sb.append("=".repeat(80) + "\n")
 
                                 // 打印调用堆栈
                                 if (printStack) {
-                                    sb.append("📚 调用堆栈:\n")
+                                    sb.append("Stack trace:\n")
                                     val stackTrace = Thread.currentThread().stackTrace
                                     stackTrace.take(maxStackDepth + 3).drop(3)
                                         .forEachIndexed { index, element ->
@@ -610,7 +597,7 @@ object Hooker {
 
                                 // 打印参数
                                 if (printArgs && param.args.isNotEmpty()) {
-                                    sb.append("\n📥 参数列表:\n")
+                                    sb.append("\nArguments:\n")
                                     method.parameterTypes.forEachIndexed { index, paramType ->
                                         val argValue = param.args.getOrNull(index)
                                         sb.append(
@@ -622,7 +609,7 @@ object Hooker {
                                         )
                                     }
                                 } else if (printArgs) {
-                                    sb.append("\n📥 参数: 无\n")
+                                    sb.append("\nArguments: none\n")
                                 }
 
                                 Logger.d(sb.toString())
@@ -633,7 +620,7 @@ object Hooker {
                                 if (printReturn) {
                                     val sb = StringBuilder()
                                     sb.append(
-                                        "📤 返回值: ${method.returnType.simpleName} = ${
+                                        "Return value: ${method.returnType.simpleName} = ${
                                             formatValue(
                                                 param.result
                                             )
@@ -646,14 +633,14 @@ object Hooker {
                         })
                         hookedCount++
                     } catch (e: Throwable) {
-                        Logger.e("无法hook方法: ${method.name}", e)
+                        Logger.e("Failed to hook method: ${method.name}", e)
                     }
                 }
 
-            Logger.d("✅ 成功监视 $hookedCount 个方法")
+            Logger.d("Watching $hookedCount method(s)")
 
         } catch (e: Throwable) {
-            Logger.e("Watch失败: ${e.message}", e)
+            Logger.e("Watch failed: ${e.message}", e)
         }
     }
 

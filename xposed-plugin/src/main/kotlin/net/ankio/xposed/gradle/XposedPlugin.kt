@@ -29,9 +29,37 @@ class XposedPlugin : Plugin<Project> {
                 dependsOn(generateTask)
             }
 
+            val generateModernTask = project.tasks.register<GenerateModernXposedTask>("generateModernXposedMetadata") {
+                entryClass.set(extension.entryClass)
+                moduleDescription.set(extension.moduleDescription)
+                scopePackages.set(extension.scopePackages)
+                resourcesOutputDir.set(project.layout.buildDirectory.dir("generated/xposed-modern/resources"))
+                resOutputDir.set(project.layout.buildDirectory.dir("generated/xposed-modern/res"))
+                overlayManifest.set(
+                    project.layout.buildDirectory.file("generated/xposed-modern/manifest/AndroidManifest.xml"),
+                )
+            }
+
             val androidComponents =
                 project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
             androidComponents.onVariants { variant ->
+                // 名为 modern 的 flavor 用新版元数据，其余（包括没有 flavor 的工程）都是旧版
+                if (variant.productFlavors.any { (_, flavor) -> flavor == "modern" }) {
+                    variant.sources.resources?.addGeneratedSourceDirectory(
+                        generateModernTask,
+                        GenerateModernXposedTask::resourcesOutputDir,
+                    )
+                    variant.sources.res?.addGeneratedSourceDirectory(
+                        generateModernTask,
+                        GenerateModernXposedTask::resOutputDir,
+                    )
+                    if (extension.generateManifest.get()) {
+                        variant.sources.manifests.addGeneratedManifestFile(generateModernTask) { task ->
+                            task.overlayManifest
+                        }
+                    }
+                    return@onVariants
+                }
                 variant.sources.assets?.addGeneratedSourceDirectory(
                     generateTask,
                     GenerateXposedTask::assetsOutputDir,

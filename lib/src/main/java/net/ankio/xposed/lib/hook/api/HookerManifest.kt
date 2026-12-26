@@ -79,7 +79,7 @@ abstract class HookerManifest {
     /**
      * 目标 Application 全限定类名。
      *
-     * 默认 `android.app.Application`；为空字符串时框架使用 [android.app.AndroidAppHelper.currentApplication]。
+     * 不再起作用：框架统一在 `Instrumentation.callApplicationOnCreate` 之后取得 Application。保留字段只为源码兼容。
      */
     open var applicationName: String = "android.app.Application"
 

@@ -17,7 +17,6 @@ package net.ankio.xposed.lib.hook.ui
 
 import android.app.Activity
 import android.view.View
-import de.robv.android.xposed.XposedHelpers
 
 /**
  * 通过目标应用 R 类反射解析资源 ID 并 [findViewById] 的工具。
@@ -43,11 +42,7 @@ object ViewUtils {
     ): View {
         val clazz = classLoader.loadClass(rClass)
         val resourceId = clazz.getField(id).getInt(null)
-        return XposedHelpers.callMethod(
-            obj,
-            "findViewById",
-            resourceId,
-        ) as View
+        return obj.findViewById(resourceId)
     }
 
     /**
@@ -67,10 +62,6 @@ object ViewUtils {
     ): View {
         val clazz = classLoader.loadClass(rClass)
         val resourceId = clazz.getField(id).getInt(null)
-        return XposedHelpers.callMethod(
-            obj,
-            "findViewById",
-            resourceId,
-        ) as View
+        return obj.findViewById(resourceId)
     }
 }

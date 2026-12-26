@@ -35,26 +35,12 @@ abstract class HookerClazz {
     }
 
     /**
-     * 按规则名从 [HookerManifest.clazz] 加载 [Class]，失败返回 `null`。
-     *
-     * @param name 规则标识，对应 [Clazz.name]
-     * @return 加载成功的 [Class]，未命中或加载失败时为 `null`
-     */
-    private fun clazzOrNull(name: String): Class<*>? {
-        val result = manifest.clazz[name] ?: return null
-        return runCatching { AppRuntime.classLoader.loadClass(result.clazzName) }.getOrNull()
-    }
-
-    /**
      * 根据当前子类 JVM 类名作为规则名，获取对应的 [Class]。
      *
      * @return 运行时 [Class]
      * @throws IllegalStateException 规则未命中或类加载失败
      */
-    fun clazz(): Class<*> {
-        val name = this::class.java.name ?: error("Class name cannot be null")
-        return clazz(name)
-    }
+    fun clazz(): Class<*> = clazz(this::class.java.name)
 
     /**
      * 根据当前子类 JVM 类名作为规则名，获取指定逻辑方法名的运行时方法名。
@@ -63,10 +49,7 @@ abstract class HookerClazz {
      * @return 混淆后的实际方法名
      * @throws IllegalStateException 类或方法未找到
      */
-    fun method(name: String): String {
-        val clazz = this::class.java.name ?: error("Class name cannot be null")
-        return method(clazz, name)
-    }
+    fun method(name: String): String = method(this::class.java.name, name)
 
     /**
      * 按规则名 [name] 获取 [Class]。
@@ -76,8 +59,9 @@ abstract class HookerClazz {
      * @throws IllegalStateException 未命中适配结果
      */
     fun clazz(name: String): Class<*> {
-        return clazzOrNull(name)
+        val result = manifest.clazz[name]
             ?: error("Class not found: $name for ${manifest.packageName}")
+        return AppRuntime.classLoader.loadClass(result.clazzName)
     }
 
     /**

@@ -33,6 +33,7 @@
 
 # Xposed（compileOnly，运行时由框架提供）
 -dontwarn de.robv.android.xposed.**
+-dontwarn io.github.libxposed.**
 
 # 调试堆栈可读性（可选，便于 release 包定位问题）
 -keepattributes SourceFile,LineNumberTable

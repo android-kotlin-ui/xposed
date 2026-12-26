@@ -21,7 +21,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.Intent.FLAG_ACTIVITY_NEW_TASK
 import android.os.Process
-import de.robv.android.xposed.XposedHelpers
+import net.ankio.xposed.lib.bridge.XposedHelpers
 import net.ankio.xposed.lib.hook.api.HookerManifest
 import net.ankio.xposed.lib.log.Logger
 
@@ -89,7 +89,7 @@ object AppRuntime {
     /**
      * 当前命中的 [HookerManifest]。
      *
-     * 在 [init] 时赋值；Dex 适配成功后 [HookerManifest.clazz] 会被填充。
+     * 命中作用域时赋值，早于 [net.ankio.xposed.lib.hook.App.setUpLogger]；Dex 适配成功后 [HookerManifest.clazz] 会被填充。
      */
     lateinit var manifest: HookerManifest
 
@@ -171,7 +171,7 @@ object AppRuntime {
             System.load(file)
             Logger.d("Load $name success")
         } catch (e: Throwable) {
-            Logger.e("Load $name failed : $e", e)
+            Logger.e("Load $name failed: $e", e)
         }
     }
 }

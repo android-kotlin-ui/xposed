@@ -47,7 +47,9 @@ abstract class GenerateXposedTask : DefaultTask() {
         File(assetsDir, "xposed_init").writeText("$entryClassName\n")
 
         val valuesDir = File(resOutputDir.get().asFile, "values").apply { mkdirs() }
-        val scopes = scopePackages.get().distinct().filter { it.isNotBlank() }
+        // 系统进程的作用域名：旧版 LSPosed 是 android，Vector 2.2 是 system，两个都写
+        val scopes = scopePackages.get().filter { it.isNotBlank() }
+            .flatMap { if (it == "android") listOf("android", "system") else listOf(it) }.distinct()
         val scopeXml = buildString {
             appendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>")
             appendLine("<resources>")

@@ -62,12 +62,13 @@ object AdaptationUtils {
         }
         if (manifest.rules.isEmpty()) return true
 
-        val currentRulesHash = computeRulesHash(manifest.rules)
+        val apkPath = AppRuntime.application!!.applicationInfo.sourceDir
+        val currentRulesHash = computeRulesHash(manifest.rules, apkPath)
         val (code, _) = VersionUtils.version()
 
         val savedVersion = get(KEY_ADAPT_VERSION, "").toLongOrNull() ?: 0L
         val savedRulesHash = get(KEY_RULES_HASH, "")
-        Logger.d("savedVersion=$savedVersion, rulesHash=$savedRulesHash")
+        Logger.d("Adaptation cache: savedVersion=$savedVersion, rulesHash=$savedRulesHash")
 
         if (savedVersion == code && savedRulesHash == currentRulesHash) {
             runCatching {
@@ -75,15 +76,15 @@ object AdaptationUtils {
                 require(manifest.clazz.size == manifest.rules.size) {
                     "适配失败: 缓存大小不匹配"
                 }
-                Logger.i("load from cache, clazz ${manifest.clazz}")
+                Logger.i("Adaptation loaded from cache: ${manifest.clazz}")
                 return true
             }.onFailure { e ->
                 clearCache()
-                Logger.e("cache load failed", e)
+                Logger.e("Failed to load adaptation cache", e)
             }
         }
 
-        startAdaptationAsync(manifest, manifest.rules, currentRulesHash, code)
+        startAdaptationAsync(manifest, manifest.rules, currentRulesHash, code, apkPath)
         return false
     }
 
@@ -94,12 +95,14 @@ object AdaptationUtils {
      * @param rules 待匹配的规则列表
      * @param currentRulesHash 当前规则指纹
      * @param code 当前目标应用 versionCode
+     * @param apkPath 目标应用 APK 路径
      */
     private fun startAdaptationAsync(
         manifest: HookerManifest,
         rules: MutableList<Clazz>,
         currentRulesHash: String,
         code: Long,
+        apkPath: String,
     ) {
         val app = AppRuntime.application
         val progress = AdaptationProgressDialog()
@@ -109,32 +112,30 @@ object AdaptationUtils {
 
         CoroutineUtils.withIO {
             runCatching {
-                val appInfo = AppRuntime.application!!.applicationInfo
-                val path = appInfo.sourceDir
-                Logger.d("app path=$path")
+                Logger.d("App path: $apkPath")
 
                 val hashMap = Dex.findClazz(
-                    path,
+                    apkPath,
                     AppRuntime.application!!.classLoader,
                     rules,
                 ) { found, total, ruleName ->
                     progress.updateProgress(found, total, ruleName)
-                    Logger.d("progress $found/$total, rule=$ruleName")
+                    Logger.d("Adaptation progress: $found/$total, rule=$ruleName")
                 }
-                Logger.i("found ${hashMap.size}/${rules.size} rules")
+                Logger.i("Adaptation found ${hashMap.size}/${rules.size} rules")
                 if (hashMap.size == rules.size) {
                     saveCache(code, currentRulesHash, hashMap)
                     manifest.clazz = hashMap
-                    Logger.i("adaptation success, $hashMap")
+                    Logger.i("Adaptation success: $hashMap")
                     progress.showResult("适配成功，即将重启应用…", dismissAfterMs = 2000L)
                     delay(2000L)
                     app?.let { progress.dismissAndUnregister(it) }
                     AppRuntime.restart()
                 } else {
-                    Logger.i("adaptation failed, found ${hashMap.size}/${rules.size}")
+                    Logger.i("Adaptation failed, found ${hashMap.size}/${rules.size}")
                     rules.forEach { rule ->
                         if (!hashMap.containsKey(rule.name)) {
-                            Logger.i("rule not found: ${rule.name}")
+                            Logger.i("Rule not found: ${rule.name}")
                         }
                     }
                     set(KEY_ADAPT_VERSION, "0")
@@ -146,7 +147,7 @@ object AdaptationUtils {
                     app?.let { progress.dismissAndUnregister(it) }
                 }
             }.onFailure { e ->
-                Logger.e("adaptation error", e)
+                Logger.e("Adaptation error", e)
                 progress.showResult(
                     "适配过程发生错误: ${e.message}",
                     dismissAfterMs = 3000L,
@@ -154,26 +155,23 @@ object AdaptationUtils {
                 delay(3000L)
                 app?.let { progress.dismissAndUnregister(it) }
             }
+            // 每个进程只适配一次，失败时不重启，不能把整个 APK 的 dex 留在目标应用内存里
+            Dex.clearDexCache()
         }
     }
 
     /**
-     * 根据规则列表内容计算指纹，用于检测规则是否变更。
+     * 适配结果由「规则全部内容 + 目标 APK」唯一决定，二者任一变化都必须重新适配。
      *
-     * @param rules Dex 类查找规则
-     * @return 指纹字符串（规则名与方法描述的 hashCode）
+     * 安装路径在每次安装时都会变，用来识别版本号相同但内容不同的包（如测试版）。
      */
-    private fun computeRulesHash(rules: List<Clazz>): String {
-        val fingerprint = rules.joinToString(",") { clazz ->
-            "${clazz.name}:${clazz.methods.joinToString("|") { it.toString() }}"
-        }
-        return fingerprint.hashCode().toString()
-    }
+    internal fun computeRulesHash(rules: List<Clazz>, apkPath: String): String =
+        "$apkPath|${rules.joinToString(",")}".hashCode().toString()
 
     /**
      * 清除本地适配缓存（版本、规则指纹、类映射 JSON）。
      *
-     * 在缓存损坏或 PartHooker 初始化失败时也会调用。
+     * 缓存损坏时自动调用，也可手动调用以强制重新适配。
      */
     fun clearCache() {
         set(KEY_ADAPT_VERSION, "0")
