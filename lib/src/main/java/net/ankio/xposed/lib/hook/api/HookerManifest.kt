@@ -90,7 +90,7 @@ abstract class HookerManifest {
     /**
      * 目标 Application 全限定类名。
      *
-     * 不再起作用：框架统一在 `Instrumentation.callApplicationOnCreate` 之后取得 Application。保留字段只为源码兼容。
+     * 不再起作用：框架统一在 `Application.onCreate` 之后取得实例。保留字段只为源码兼容。
      */
     open var applicationName: String = "android.app.Application"
 

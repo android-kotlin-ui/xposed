@@ -89,6 +89,14 @@ class HotReloadTest {
         module.onSystemServerStarting(SystemServerStartingParam { loader })
     }
 
+    /** 框架每次更新 ClassLoader 都会再回调一次 */
+    @Test fun repeatedLoadCallbacksStartHooksOnce() {
+        val module = Module(Manifest("android", "v1", accept = true))
+        startSystem(module)
+        module.onSystemServerStarting(SystemServerStartingParam { loader })
+        assertEquals(1, FakeXposed.hookCount())
+    }
+
     @Test fun systemServerSwitchesToTheNewCode() {
         val old = Module(Manifest("android", "v1", accept = true))
         startSystem(old)

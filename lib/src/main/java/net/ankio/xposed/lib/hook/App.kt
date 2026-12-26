@@ -16,7 +16,7 @@
 package net.ankio.xposed.lib.hook
 
 import android.app.Application
-import android.app.Instrumentation
+import android.content.Context
 import net.ankio.xposed.lib.bridge.XposedEntry
 import net.ankio.xposed.lib.hook.api.HookerManifest
 import net.ankio.xposed.lib.hook.hook.Hooker
@@ -111,8 +111,11 @@ abstract class App : XposedEntry() {
      */
     abstract val hostApplicationId: String
 
+    /** 新版框架会对同一个包多次回调，重复执行会把每个 Hook 装多份 */
+    private var loaded = false
+
     /**
-     * 目标包加载回调（由 [XposedEntry] 转发）。
+     * 目标包加载回调（由 [XposedEntry] 转发），每个进程只处理一次。
      *
      * 根据包名/进程名在 [hookers] 中查找目标；匹配后安装日志、挂接 Application、
      * 执行 Dex 适配并启动各 Hooker。
@@ -124,6 +127,8 @@ abstract class App : XposedEntry() {
         application: Application?,
     ) {
         val targetApp = findTargetApp(packageName, processName) ?: return
+        if (loaded) return
+        loaded = true
         AppRuntime.classLoader = classLoader
         AppRuntime.manifest = targetApp
         setUpLogger()
@@ -145,12 +150,13 @@ abstract class App : XposedEntry() {
         }
     }
 
-    private var hookedApplication = false
-
     /**
      * 在目标应用的 [Application] 就绪（`onCreate` 之后）时执行 [callback]，只执行一次。
      *
      * 系统进程（`packageName == "android"`）没有 Application，热重载时 Application 早已就绪，这两种情况立即执行。
+     *
+     * 不要改成 Hook `Instrumentation.callApplicationOnCreate`：它只有一行，目标应用用自己的 Instrumentation
+     * 子类调它时（如支付宝）会被 dex2oat 内联，Hook 永远不触发也不报错。`attach` 的调用者由框架反优化，不受影响。
      */
     private fun hookAppContext(
         manifest: HookerManifest,
@@ -161,16 +167,24 @@ abstract class App : XposedEntry() {
             callback(application)
             return
         }
-        Hooker.after(
-            Instrumentation::class.java,
-            "callApplicationOnCreate",
-            Application::class.java,
-        ) { param ->
-            if (hookedApplication) return@after
-            hookedApplication = true
-            val application = param.args[0] as Application
-            Logger.d("Hook Application success: ${manifest.packageName} -> ${application.javaClass.name}")
-            callback(application)
+        // 最先开始 attach 的是系统创建的 Application；带壳时它是壳，真正的 Application 由壳在途中自己创建
+        var created: Any? = null
+        Hooker.onceBefore(Application::class.java, "attach", Context::class.java) { param ->
+            created = param.thisObject
+            true
+        }
+        Hooker.onceAfter(Application::class.java, "attach", Context::class.java) { param ->
+            if (param.thisObject !== created) return@onceAfter false
+            // onCreate 可能声明在父类里
+            Hooker.onceAfter(param.thisObject.javaClass.getMethod("onCreate").declaringClass, "onCreate") {
+                if (it.thisObject !== created) return@onceAfter false
+                // 系统在调它的 onCreate 之前登记 Application，壳最晚在里面换成真正的那个，所以要等它执行完再取
+                val application = (created as Application).baseContext.applicationContext as Application
+                Logger.d("Hook Application success: ${manifest.packageName} -> ${application.javaClass.name}")
+                callback(application)
+                true
+            }
+            true
         }
     }
 

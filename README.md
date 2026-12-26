@@ -206,7 +206,7 @@ class SystemHooker : HookerManifest() {
 框架加载模块        → 记录模块 APK 路径
 onLoadPackage       → 按包名/进程名匹配 hookers
 setUpLogger         → 安装日志（可自定义）
-等待 Application    → 挂接 Instrumentation.callApplicationOnCreate（系统进程直接继续）
+等待 Application    → 挂接 Application.attach，在它的 onCreate 之后继续（系统进程直接继续）
 AppRuntime.init     → 写入运行时上下文
 onApplicationReady  → 你的进程级初始化（可选）
 Dex 自动适配        → 首次扫描 APK，弹窗进度，成功后重启目标 App
@@ -782,7 +782,7 @@ CoroutineUtils.withIO {
 在 `HookerManifest` 设置 `processName = "com.target.app:push"` 等。
 
 **自定义 Application**  
-无需配置，框架在 `Application.onCreate` 之后取得实际实例。
+无需配置，框架在 `Application.onCreate` 之后取得实际实例；带壳应用拿到的是真正的 Application，不是壳的。
 
 ---
 
