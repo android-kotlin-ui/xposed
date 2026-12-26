@@ -93,6 +93,10 @@ object AppRuntime {
      */
     lateinit var manifest: HookerManifest
 
+    /** 命中了目标且 Hook 已全部启动。未命中的子进程、正在适配或启动的进程都是 `false` */
+    @Volatile
+    internal var started = false
+
     /**
      * 本 Xposed 模块的 `applicationId`。
      *

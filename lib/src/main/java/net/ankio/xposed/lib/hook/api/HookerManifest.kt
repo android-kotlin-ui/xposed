@@ -46,6 +46,17 @@ abstract class HookerManifest {
      */
     abstract fun hookLoadPackage()
 
+    /**
+     * 模块更新后，能否不重启目标进程直接换上新代码（仅 modern，legacy 不会调用）。
+     *
+     * 在旧代码里执行。返回 `true` 前要注销广播接收器、停掉自己的线程、移除加到目标应用里的 View；
+     * 随后框架拆掉全部旧 Hook，新代码重新执行 [hookLoadPackage] 和 [partHookers]。
+     * 依赖应用启动阶段才能拿到的对象时不要返回 `true`：新代码拿不到它们。
+     *
+     * 默认 `false`：继续运行旧代码，直到目标进程重启。
+     */
+    open fun onHotReload(): Boolean = false
+
     /** 是否为系统应用；为 `true` 时不弹出加载成功 Toast */
     open val systemApp: Boolean = false
 

@@ -96,7 +96,6 @@ dependencies {
 xposed {
     entryClass.set("com.example.myapp.MyXposedEntry")
     moduleDescription.set("我的 Xposed 模块")
-    minXposedVersion.set(93)
     scope("com.target.app", "com.example.myapp")  // Gradle 脚本里没有 BuildConfig，写包名字面量
 }
 ```
@@ -121,10 +120,12 @@ app/src/main/java/com/example/myapp/
 
 | | legacy | modern |
 |---|---|---|
-| Xposed API | `de.robv.android.xposed` 82 | `io.github.libxposed` 102（最低 101） |
+| Xposed API | `de.robv.android.xposed` 82 | `io.github.libxposed` 102 |
+| 声明的框架最低版本 | `xposedminversion` = 93 | `minApiVersion` = 102 |
 | 依赖坐标 | `lib` | `lib-modern` |
 | 入口声明 | `assets/xposed_init` 和 Manifest meta-data | `META-INF/xposed/{java_init.list,module.prop,scope.list}` |
 | 系统进程的作用域 | `android` 和 `system` | `system` |
+| 更新后不重启生效 | 不支持 | 支持，见[热重载](#热重载仅-modern) |
 
 新版框架**禁止**模块调用 `de.robv.android.xposed`，所以两版不能合成一个包，要分开打包，由用户按自己的框架下载。两个包的 `applicationId` 相同，可以互相覆盖安装。
 
@@ -168,6 +169,33 @@ modern 的 `XposedHelpers` 提供：`findClass`、`findAndHookMethod(Class, …)
 
 legacy 的这些名字都是 `typealias`，直接指向框架原类，旧模块不改代码也能继续用。
 
+### 热重载（仅 modern）
+
+模块更新后，框架可以在**不重启目标进程**的情况下换上新代码。最有用的是系统进程，否则每次更新都要重启手机。
+
+默认不启用，在目标的 `HookerManifest` 里打开：
+
+```kotlin
+class SystemHooker : HookerManifest() {
+    override val packageName = "android"
+
+    override fun onHotReload(): Boolean {
+        // 在旧代码里执行：注销广播接收器、停掉自己的线程、移除加到目标应用里的 View
+        return true
+    }
+    // ...
+}
+```
+
+返回 `true` 后，框架拆掉全部旧 Hook，新代码重新走一遍 `onApplicationReady` → `hookLoadPackage()` → `PartHooker.hook()`；这时 `onApplicationReady` 在框架的后台线程执行。返回 `false` 则继续跑旧代码，直到进程重启。
+
+以下情况不要返回 `true`：
+
+- Hook 依赖应用启动阶段才能拿到的对象，例如启动时打开的数据库。新代码拿不到它们。
+- 有清理不掉的东西，例如已经加载的 native 库还在回调模块。
+
+框架只在 **`versionCode` 变化**时触发，调试时重复安装同一版本号不会生效。换代时有不到一秒的空窗，期间的调用不会被 Hook。每次热重载会在进程里残留一份旧代码和几个空闲线程，重启后释放。
+
 ---
 
 ## 整体流程
@@ -207,7 +235,6 @@ Toast（可选）       → 加载成功提示
 |------|------|------|--------|------|
 | `entryClass` | `String` | 是 | — | 继承 `App` 的入口类全名 |
 | `moduleDescription` | `String` | 否 | `""` | 模块描述，显示在 Xposed 管理器 |
-| `minXposedVersion` | `Int` | 否 | `93` | 最低 Xposed 接口版本，仅 legacy 使用 |
 | `scope(...)` | 包名 | 否 | — | 作用域，可传多个；系统进程写 `android`，插件自动处理：legacy 补上 `system`（Vector 2.2 只认它），modern 换成 `system` |
 | `generateManifest` | `Boolean` | 否 | `true` | 是否自动生成 Manifest meta-data |
 
@@ -215,7 +242,6 @@ Toast（可选）       → 加载成功提示
 xposed {
     entryClass.set("com.example.myapp.MyXposedEntry")
     moduleDescription.set("我的模块")
-    minXposedVersion.set(93)
     scope("com.target.app", "com.other.app")
     // generateManifest.set(false)  // 若你想完全自己写 Manifest
 }
@@ -741,7 +767,7 @@ CoroutineUtils.withIO {
 重新编译安装 APK；确认 `xposed { scope(...) }` 非空。
 
 **系统进程的 Hook 没生效**  
-在框架里确认已勾选「系统」并重启手机。覆盖安装不会更新已保存的作用域，老用户升级后要手动勾选一次。
+在框架里确认已勾选「系统」并重启手机（首次启用必须重启；之后的更新可以用[热重载](#热重载仅-modern)）。覆盖安装不会更新已保存的作用域，老用户升级后要手动勾选一次。
 
 **Hook 没生效**  
 看日志（默认在 Logcat 标签 `XposedLib`，协程异常在 `HookerEnvironment`）：有 `Hook init success` 说明已加载，有 `Adaptation failed` 说明适配失败，都没有说明模块没进这个进程，先检查作用域。若正在 Dex 适配，等弹窗完成并重启目标 App。

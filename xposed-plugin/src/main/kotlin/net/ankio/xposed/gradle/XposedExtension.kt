@@ -11,9 +11,6 @@ abstract class XposedExtension(project: Project) {
 
     val moduleDescription: Property<String> = project.objects.property(String::class.java).convention("")
 
-    /** 仅旧版使用；新版固定为 API 101 起 */
-    val minXposedVersion: Property<Int> = project.objects.property(Int::class.java).convention(93)
-
     val scopePackages: ListProperty<String> = project.objects.listProperty(String::class.java)
 
     val generateManifest: Property<Boolean> = project.objects.property(Boolean::class.java).convention(true)

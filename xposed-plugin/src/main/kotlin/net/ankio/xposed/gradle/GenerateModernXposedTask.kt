@@ -40,8 +40,8 @@ abstract class GenerateModernXposedTask : DefaultTask() {
         }
         val metaDir = File(resourcesOutputDir.get().asFile, "META-INF/xposed").apply { mkdirs() }
         File(metaDir, "java_init.list").writeText("$entryClassName\n")
-        // 库只用到 101 就有的接口
-        File(metaDir, "module.prop").writeText("minApiVersion=101\ntargetApiVersion=102\n")
+        // 是否接受热重载由 HookerManifest.onHotReload 决定
+        File(metaDir, "module.prop").writeText("minApiVersion=102\ntargetApiVersion=102\nautoHotReload=true\n")
         // 新版用虚拟包名 system 表示系统进程，android 只对应它的 :ui 进程
         val scopes = scopePackages.get().filter { it.isNotBlank() }.map { if (it == "android") "system" else it }
         File(metaDir, "scope.list").writeText(scopes.distinct().joinToString("\n", postfix = "\n"))

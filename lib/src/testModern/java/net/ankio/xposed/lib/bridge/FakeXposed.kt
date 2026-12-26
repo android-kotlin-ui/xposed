@@ -1,5 +1,6 @@
 package net.ankio.xposed.lib.bridge
 
+import android.content.pm.ApplicationInfo
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.Chain
 import io.github.libxposed.api.XposedInterface.ExceptionMode
@@ -23,8 +24,12 @@ object FakeXposed {
     /** 模拟「注册尚未返回，方法已被其他线程调用」 */
     var onHooked: ((Executable) -> Unit)? = null
 
+    /** 仍然有效的 Hook，对应热重载时框架交给新代码的旧句柄 */
+    val handles = CopyOnWriteArrayList<HookHandle>()
+
     fun reset() {
         hooks.clear()
+        handles.clear()
         XposedBridge.framework = framework
     }
 
@@ -64,11 +69,12 @@ object FakeXposed {
             throw e.targetException
         }
 
-    private val framework = stub<XposedInterface> { name, params ->
+    val framework = stub<XposedInterface> { name, params ->
         when (name) {
             "hook" -> builder(params[0] as Executable)
             "getInvoker" -> invoker(params[0] as Method)
             "log" -> null
+            "getModuleApplicationInfo" -> ApplicationInfo().apply { sourceDir = "/module.apk" }
             else -> error("unexpected XposedInterface.$name")
         }
     }
@@ -84,7 +90,16 @@ object FakeXposed {
                     val list = hooks.computeIfAbsent(target) { CopyOnWriteArrayList() }
                     list += hook
                     onHooked?.invoke(target)
-                    stub<HookHandle> { n, _ -> if (n == "unhook") { list -= hook; null } else error("unexpected HookHandle.$n") }
+                    lateinit var handle: HookHandle
+                    handle = stub<HookHandle> { n, p ->
+                        when (n) {
+                            "unhook" -> { list -= hook; handles.removeIf { it === handle }; null }
+                            "equals" -> handle === p[0]
+                            "hashCode" -> System.identityHashCode(hook)
+                            else -> error("unexpected HookHandle.$n")
+                        }
+                    }
+                    handle.also { handles += it }
                 }
                 else -> error("unexpected HookBuilder.$name")
             }

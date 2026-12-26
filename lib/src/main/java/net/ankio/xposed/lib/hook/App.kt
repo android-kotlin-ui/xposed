@@ -67,7 +67,7 @@ abstract class App : XposedEntry() {
     open fun setUpLogger() = Unit
 
     /**
-     * 目标应用就绪、Dex 适配开始之前调用一次，在目标应用主线程执行。
+     * 目标应用就绪、Dex 适配开始之前调用一次，在目标应用主线程执行；热重载时在框架的后台线程执行。
      *
      * 用于放开明文流量、初始化 UI 组件等进程级准备工作。
      *
@@ -117,12 +117,17 @@ abstract class App : XposedEntry() {
      * 根据包名/进程名在 [hookers] 中查找目标；匹配后安装日志、挂接 Application、
      * 执行 Dex 适配并启动各 Hooker。
      */
-    final override fun onLoadPackage(packageName: String?, processName: String?, classLoader: ClassLoader) {
+    final override fun onLoadPackage(
+        packageName: String?,
+        processName: String?,
+        classLoader: ClassLoader,
+        application: Application?,
+    ) {
         val targetApp = findTargetApp(packageName, processName) ?: return
         AppRuntime.classLoader = classLoader
         AppRuntime.manifest = targetApp
         setUpLogger()
-        hookAppContext(targetApp) { application ->
+        hookAppContext(targetApp, application) { application ->
             AppRuntime.init(application, application?.classLoader ?: classLoader, targetApp, debug, hostApplicationId)
             Logger.i(
                 "Init hook: ${targetApp.packageName}, app path: ${AppRuntime.application?.applicationInfo?.sourceDir}",
@@ -136,6 +141,7 @@ abstract class App : XposedEntry() {
             }
 
             startHooker(targetApp)
+            AppRuntime.started = true
         }
     }
 
@@ -144,14 +150,15 @@ abstract class App : XposedEntry() {
     /**
      * 在目标应用的 [Application] 就绪（`onCreate` 之后）时执行 [callback]，只执行一次。
      *
-     * 系统进程（`packageName == "android"`）没有 Application，直接 `callback(null)`。
+     * 系统进程（`packageName == "android"`）没有 Application，热重载时 Application 早已就绪，这两种情况立即执行。
      */
     private fun hookAppContext(
         manifest: HookerManifest,
+        application: Application?,
         callback: (Application?) -> Unit,
     ) {
-        if (manifest.packageName == "android") {
-            callback(null)
+        if (manifest.packageName == "android" || application != null) {
+            callback(application)
             return
         }
         Hooker.after(

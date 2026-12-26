@@ -20,9 +20,6 @@ abstract class GenerateXposedTask : DefaultTask() {
     abstract val moduleDescription: Property<String>
 
     @get:Input
-    abstract val minXposedVersion: Property<Int>
-
-    @get:Input
     abstract val scopePackages: ListProperty<String>
 
     @get:Input
@@ -70,7 +67,7 @@ abstract class GenerateXposedTask : DefaultTask() {
                     <application>
                         <meta-data android:name="xposedmodule" android:value="true" />
                         <meta-data android:name="xposeddescription" android:value="$desc" />
-                        <meta-data android:name="xposedminversion" android:value="${minXposedVersion.get()}" />
+                        <meta-data android:name="xposedminversion" android:value="93" />
                         <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
                     </application>
                 </manifest>

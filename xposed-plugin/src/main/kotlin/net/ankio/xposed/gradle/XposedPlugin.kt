@@ -15,7 +15,6 @@ class XposedPlugin : Plugin<Project> {
             val generateTask = project.tasks.register<GenerateXposedTask>("generateXposedMetadata") {
                 entryClass.set(extension.entryClass)
                 moduleDescription.set(extension.moduleDescription)
-                minXposedVersion.set(extension.minXposedVersion)
                 scopePackages.set(extension.scopePackages)
                 generateManifest.set(extension.generateManifest)
                 assetsOutputDir.set(project.layout.buildDirectory.dir("generated/xposed/assets"))
