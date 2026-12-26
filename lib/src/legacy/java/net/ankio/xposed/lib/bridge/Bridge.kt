@@ -31,3 +31,10 @@ typealias MethodHook = XC_MethodHook
 typealias MethodHookParam = XC_MethodHook.MethodHookParam
 
 typealias Unhook = XC_MethodHook.Unhook
+
+/**
+ * 当前安装的是不是新版（libxposed）包：modern 返回 `true`，legacy 返回 `false`。
+ *
+ * 任何进程都能调用，包括没有框架的宿主自身进程。只说明包的版本，不代表模块已激活。
+ */
+fun isModernXposed(): Boolean = false

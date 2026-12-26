@@ -169,6 +169,16 @@ modern 的 `XposedHelpers` 提供：`findClass`、`findAndHookMethod(Class, …)
 
 legacy 的这些名字都是 `typealias`，直接指向框架原类，旧模块不改代码也能继续用。
 
+### 判断当前是哪一版
+
+```kotlin
+import net.ankio.xposed.lib.bridge.isModernXposed
+
+if (isModernXposed()) { /* modern */ } else { /* legacy */ }
+```
+
+模块自己的界面和被 Hook 的进程里都能调用。它只说明**安装的是哪个包**，不代表模块已激活；legacy 包装在同时支持两版 API 的框架上，返回的仍是 `false`。
+
 ### 热重载（仅 modern）
 
 模块更新后，框架可以在**不重启目标进程**的情况下换上新代码。最有用的是系统进程，否则每次更新都要重启手机。
